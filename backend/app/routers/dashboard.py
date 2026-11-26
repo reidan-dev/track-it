@@ -314,17 +314,30 @@ def settle_up(
                 Installment.id == item.id, Installment.user_id == current_user.id).first()
             if not inst:
                 continue
-            q = db.query(InstallmentParticipantSettlement).filter(
-                InstallmentParticipantSettlement.installment_id == inst.id,
-                InstallmentParticipantSettlement.person_id == item.person_id,
-                InstallmentParticipantSettlement.month == req.month,
-                InstallmentParticipantSettlement.year == req.year)
-            q = q.filter(InstallmentParticipantSettlement.period == item.settle_period) if item.settle_period is not None \
-                else q.filter(InstallmentParticipantSettlement.period.is_(None))
-            if not q.first():
-                db.add(InstallmentParticipantSettlement(
-                    installment_id=inst.id, person_id=item.person_id,
-                    month=req.month, year=req.year, period=item.settle_period))
+            if item.direction == "i_owe":
+                q = db.query(InstallmentPayment).filter(
+                    InstallmentPayment.installment_id == inst.id,
+                    InstallmentPayment.month == req.month, InstallmentPayment.year == req.year)
+                q = q.filter(InstallmentPayment.period == item.settle_period) if item.settle_period is not None \
+                    else q.filter(InstallmentPayment.period.is_(None))
+                if not q.first():
+                    db.add(InstallmentPayment(installment_id=inst.id, month=req.month, year=req.year,
+                                               period=item.settle_period))
+                    inst.terms_paid = (inst.terms_paid or 0) + 1
+                    if inst.terms_paid >= inst.total_terms:
+                        inst.status = "completed"
+            else:
+                q = db.query(InstallmentParticipantSettlement).filter(
+                    InstallmentParticipantSettlement.installment_id == inst.id,
+                    InstallmentParticipantSettlement.person_id == item.person_id,
+                    InstallmentParticipantSettlement.month == req.month,
+                    InstallmentParticipantSettlement.year == req.year)
+                q = q.filter(InstallmentParticipantSettlement.period == item.settle_period) if item.settle_period is not None \
+                    else q.filter(InstallmentParticipantSettlement.period.is_(None))
+                if not q.first():
+                    db.add(InstallmentParticipantSettlement(
+                        installment_id=inst.id, person_id=item.person_id,
+                        month=req.month, year=req.year, period=item.settle_period))
             settled += 1
 
         elif item.type == "income":

@@ -19,6 +19,7 @@ import { useOptimistic, tempId } from '@/lib/optimistic'
 import { usePeriod } from '@/contexts/PeriodContext'
 import { SkeletonList } from '@/components/shared/Loading'
 import { PersonAvatars } from '@/components/shared/PersonAvatars'
+import { PersonSelect } from '@/components/shared/PersonSelect'
 import { involvedPeople } from '@/lib/involved'
 import { ownershipOf, awaitingAmount } from '@/lib/ownership'
 import { OwnershipStripe, OwnerChip, AwaitingChip, TriCheck } from '@/components/shared/OwnershipBadges'
@@ -43,6 +44,7 @@ const EMPTY_FORM = {
   participants: [ME_ID],
   participant_amounts: {},
   payment_method: '',
+  payable_to: null,
   notes: '',
 }
 
@@ -217,6 +219,7 @@ export default function Installments() {
       participants: inst.participants?.length ? inst.participants : [ME_ID],
       participant_amounts: inst.participant_amounts || {},
       payment_method: inst.payment_method || '',
+      payable_to: inst.payable_to ?? null,
       notes: inst.notes || '',
     })
     setEditingId(inst.id)
@@ -265,6 +268,7 @@ export default function Installments() {
     const remaining = (inst.total_terms - inst.terms_paid) * parseFloat(inst.installment_amount)
     const parts = inst.participants || []
     const hasSplit = parts.length > 1
+    const payee = inst.payable_to ? people.find(p => p.id === inst.payable_to) : null
     const involved = involvedPeople(inst)
     const own = ownershipOf(inst, people)
     const deductions = deductionsFor(allDeductions, 'installment', inst.id)
@@ -348,6 +352,7 @@ export default function Installments() {
               )}
               <Badge variant={completed || paid ? 'success' : 'warning'} className="text-[10px]">{statusLabel}</Badge>
               {inst.payment_method && <PaymentMethodBadge value={inst.payment_method} />}
+              {payee && <span>Payable to <span className="font-medium text-foreground">{payee.nickname || payee.name}</span></span>}
             </div>
             {inst.notes && <p className="text-xs text-muted-foreground">{inst.notes}</p>}
             {!completed && (
@@ -530,6 +535,11 @@ export default function Installments() {
           <div className="space-y-1.5">
             <Label>Payment Method</Label>
             <PaymentMethodSelect value={form.payment_method} onChange={v => setForm(f => ({ ...f, payment_method: v }))} />
+          </div>
+
+          <div className="space-y-1.5">
+            <Label>Payable To <span className="text-muted-foreground text-xs">(who you pay each term — defaults to Me)</span></Label>
+            <PersonSelect value={form.payable_to} onChange={v => setForm(f => ({ ...f, payable_to: v }))} people={people} includeMe />
           </div>
 
           <div className="space-y-1.5">

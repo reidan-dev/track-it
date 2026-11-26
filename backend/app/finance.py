@@ -349,7 +349,7 @@ def compute_people_balances(db, user, month, year, period=None):
     for inst in installments:
         parts = inst.participants or []
         non_me = [p for p in parts if p != ME_ID]
-        if not non_me:
+        if not non_me and not inst.payable_to:
             continue
         unpaid_rank = 1  # bumps for each unpaid period so a biweekly month's two get consecutive terms
         for prd in _relevant_periods(inst.frequency, inst.due_day, period):
@@ -371,6 +371,12 @@ def compute_people_balances(db, user, month, year, period=None):
                 _add(pid, "owed_to_me", "installment", inst.name, shares.get(pid), prd,
                      term=term, total_terms=inst.total_terms, split=True,
                      id=inst.id, settle_period=settle_period, awaiting=item_paid, **extra)
+            if inst.payable_to and not item_paid:
+                extra = dict(ded_extra, base_share=round(float(inst.installment_amount or 0), 2)) if ded_extra else {}
+                _add(inst.payable_to, "i_owe", "installment", inst.name,
+                     effective_total(inst.installment_amount, inst_deds), prd,
+                     term=term, total_terms=inst.total_terms, split=True,
+                     id=inst.id, settle_period=paid_check, **extra)
 
     # 4. Expenses this month
     expenses = db.query(Expense).filter(

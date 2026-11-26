@@ -21,6 +21,7 @@ class Installment(Base):
     participants = Column(JSON, default=list)
     participant_amounts = Column(JSON, default=dict)
     payment_method = Column(String, nullable=True)
+    payable_to = Column(Integer, ForeignKey("people.id"), nullable=True)  # person who receives this payment; null = Me
     status = Column(String, default="active")
     notes = Column(Text, nullable=True)
     created_at = Column(DateTime, default=datetime.utcnow)

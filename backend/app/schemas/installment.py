@@ -17,6 +17,7 @@ class InstallmentCreate(BaseModel):
     participants: list[int] = [0]
     participant_amounts: dict = {}
     payment_method: Optional[str] = None
+    payable_to: Optional[int] = None
     notes: Optional[str] = None
 
 
@@ -31,6 +32,7 @@ class InstallmentUpdate(BaseModel):
     participants: Optional[list[int]] = None
     participant_amounts: Optional[dict] = None
     payment_method: Optional[str] = None
+    payable_to: Optional[int] = None
     notes: Optional[str] = None
 
 
@@ -74,6 +76,7 @@ class InstallmentOut(BaseModel):
     participants: list[int] = []
     participant_amounts: dict = {}
     payment_method: Optional[str] = None
+    payable_to: Optional[int] = None
     status: str
     notes: Optional[str] = None
     payments: list[InstallmentPaymentOut] = []
