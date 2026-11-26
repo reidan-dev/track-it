@@ -25,6 +25,8 @@ import { ownershipOf, awaitingAmount } from '@/lib/ownership'
 import { OwnershipStripe, OwnerChip, AwaitingChip, StatusSelect } from '@/components/shared/OwnershipBadges'
 import { settledPersonIds, isSplit, allSettledAfterToggle } from '@/lib/settlement'
 import { useDeductions, deductionsFor, remainingAmount } from '@/lib/deductions'
+import { useSavedMarks, isSaved } from '@/lib/savedMarks'
+import { markSaved, unmarkSaved } from '@/api/savedMarks'
 import { DeductionsPanel } from '@/components/shared/DeductionsPanel'
 import { Plus, Trash2, Pencil, Users, Paperclip, CalendarClock, CheckCircle, Circle, Search, X } from 'lucide-react'
 import { cn } from '@/lib/utils'
@@ -84,6 +86,7 @@ export default function Expenses() {
   const expenses = searching ? searchResults : monthExpenses
   const { data: people = [] } = useQuery({ queryKey: ['people'], queryFn: () => getPeople().then(r => r.data) })
   const allDeductions = useDeductions(month, year)
+  const allSaved = useSavedMarks(month, year)
 
   const expensesKey = ['expenses', month, year, period]
   const also = [['expenses'], ['dashboard']]
@@ -124,6 +127,16 @@ export default function Expenses() {
     also,
   })
 
+  const savedKey = ['saved-marks', month, year]
+  const markSavedMutation = useOptimistic(qc, savedKey, {
+    mutationFn: ({ itemId }) => markSaved('expense', itemId, month, year),
+    apply: (list, { itemId }) => [...(list || []), { item_type: 'expense', item_id: itemId, month, year, period: null }],
+  })
+  const unmarkSavedMutation = useOptimistic(qc, savedKey, {
+    mutationFn: ({ itemId }) => unmarkSaved('expense', itemId, month, year),
+    apply: (list, { itemId }) => (list || []).filter(mark => !(mark.item_type === 'expense' && mark.item_id === itemId)),
+  })
+
   // Toggle one participant's share. When a split's last person settles, the
   // whole expense auto-flips to paid; un-settling anyone flips it back.
   // Expenses someone else fronted are exempt: there, is_paid means "I repaid
@@ -137,20 +150,30 @@ export default function Expenses() {
     else if (!allPaid && e.is_paid) paidMutation.mutate({ id: e.id, is_paid: false })
   }
 
-  // Payment status dropdown. Creditor expenses (or no split) stay binary
-  // UNPAID/PAID; a split I fronted for others goes COVERED ↔ PAID instead
-  // (the purchase already happened, so there's no "unpaid" state for it).
+  // Payment status dropdown. Creditor expenses (or no split) go
+  // UNPAID/SAVED/PAID (SAVED = money set aside, not yet actually paid —
+  // there's no one else to be "covered" for). A split I fronted for others
+  // goes COVERED ↔ PAID instead (the purchase already happened, so there's
+  // no "unpaid"/"saved" state for it — someone's shares are owed regardless).
   const setExpStatus = (e, others, unsettledIds, creditor, target) => {
     if (creditor || others.length === 0) {
-      paidMutation.mutate({ id: e.id, is_paid: target !== 'unpaid' })
+      if (target === 'unpaid') {
+        if (e.is_paid) paidMutation.mutate({ id: e.id, is_paid: false })
+        unmarkSavedMutation.mutate({ itemId: e.id })
+        return
+      }
+      if (target === 'saved') {
+        if (!e.is_paid) markSavedMutation.mutate({ itemId: e.id })
+        return
+      }
+      paidMutation.mutate({ id: e.id, is_paid: true })
+      unmarkSavedMutation.mutate({ itemId: e.id })
       return
     }
     if (target === 'paid') {
       unsettledIds.forEach(pid => settleMutation.mutate({ id: e.id, personId: pid, period: null, settled: false, m: e.month, y: e.year }))
       if (!e.is_paid) paidMutation.mutate({ id: e.id, is_paid: true })
     } else {
-      // covered or unpaid: the purchase already happened, so both just mean
-      // "nobody's paid their share back yet" — there's no distinct unpaid state here.
       others.filter(pid => !unsettledIds.includes(pid)).forEach(pid =>
         settleMutation.mutate({ id: e.id, personId: pid, period: null, settled: true, m: e.month, y: e.year }))
       if (e.is_paid) paidMutation.mutate({ id: e.id, is_paid: false })
@@ -269,8 +292,10 @@ export default function Expenses() {
                   // "unpaid" — the purchase already happened — so they only
                   // offer COVERED/PAID.
                   const noSplit = creditor || others.length === 0
-                  const status = noSplit ? (e.is_paid ? 'paid' : 'unpaid') : (unsettledIds.length ? 'covered' : 'paid')
-                  const statusOptions = ['unpaid', 'paid', 'covered']
+                  const status = noSplit
+                    ? (e.is_paid ? 'paid' : (isSaved(allSaved, 'expense', e.id) ? 'saved' : 'unpaid'))
+                    : (unsettledIds.length ? 'covered' : 'paid')
+                  const statusOptions = noSplit ? ['unpaid', 'saved', 'paid'] : ['covered', 'paid']
                   // The purchase is the advance: shares are "awaiting" unless
                   // someone else fronted it and I haven't repaid them yet.
                   const awaiting = own?.tier === 'owner' || (creditor && !e.is_paid)

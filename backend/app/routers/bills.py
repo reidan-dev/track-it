@@ -6,6 +6,7 @@ from app.auth import get_current_user
 from app.models.user import User
 from app.models.bill import Bill, BillPayment, BillParticipantSettlement
 from app.models.deduction import Deduction
+from app.models.saved_mark import SavedMark
 from app.schemas.bill import BillCreate, BillUpdate, BillOut
 
 router = APIRouter(prefix="/bills", tags=["bills"])
@@ -59,6 +60,7 @@ def delete_bill(
     if not bill:
         raise HTTPException(status_code=404, detail="Bill not found")
     db.query(Deduction).filter(Deduction.item_type == "bill", Deduction.item_id == bill_id).delete()
+    db.query(SavedMark).filter(SavedMark.item_type == "bill", SavedMark.item_id == bill_id).delete()
     db.delete(bill)
     db.commit()
 

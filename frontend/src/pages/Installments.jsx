@@ -26,6 +26,8 @@ import { ownershipOf, awaitingAmount } from '@/lib/ownership'
 import { OwnershipStripe, OwnerChip, AwaitingChip, StatusSelect } from '@/components/shared/OwnershipBadges'
 import { settledPersonIds } from '@/lib/settlement'
 import { useDeductions, deductionsFor, remainingAmount } from '@/lib/deductions'
+import { useSavedMarks, isSaved } from '@/lib/savedMarks'
+import { markSaved, unmarkSaved } from '@/api/savedMarks'
 import { DeductionsPanel } from '@/components/shared/DeductionsPanel'
 
 const now = new Date()
@@ -91,6 +93,7 @@ export default function Installments() {
 
   const { month: M, year: Y } = usePeriod()
   const allDeductions = useDeductions(M, Y)
+  const allSaved = useSavedMarks(M, Y)
 
   // One installment can show as two cards (one per due day) when it's
   // biweekly — both read/write the same shared terms_paid, just distinguished
@@ -101,22 +104,36 @@ export default function Installments() {
   const sortPaidLast = (rows) => [...rows].sort((a, b) => Number(isPaid(a.inst, a.period)) - Number(isPaid(b.inst, b.period)))
 
   // Payment status dropdown (see Bills): UNPAID / PAID (settled) / COVERED
-  // (paid by me, others' shares still owed back). Selecting a target state
-  // directly computes the diff from wherever the item currently is.
+  // (paid by me, others' shares still owed back) when there's a split, or
+  // SAVED (money set aside, not yet actually paid) when there isn't — there's
+  // no one else to be "covered" for. Selecting a target state directly
+  // computes the diff from wherever the item currently is.
   const othersOf = (inst) => (inst.participants || []).filter(p => p !== ME_ID)
   const unsettledOthers = (inst, period) => {
     const done = settledPersonIds(inst, M, Y, period)
     return othersOf(inst).filter(pid => !done.has(pid))
   }
-  const instStatus = (inst, period) =>
-    !isPaid(inst, period) ? 'unpaid' : (unsettledOthers(inst, period).length ? 'covered' : 'paid')
+  const instStatus = (inst, period) => {
+    const hasOthers = othersOf(inst).length > 0
+    if (!isPaid(inst, period)) {
+      return !hasOthers && isSaved(allSaved, 'installment', inst.id, period) ? 'saved' : 'unpaid'
+    }
+    return hasOthers && unsettledOthers(inst, period).length ? 'covered' : 'paid'
+  }
   const setInstStatus = (inst, period, target) => {
     const wasPaid = isPaid(inst, period)
+    const hasOthers = othersOf(inst).length > 0
     if (target === 'unpaid') {
       if (wasPaid) unpayMutation.mutate({ id: inst.id, period })
+      if (!hasOthers) unmarkSavedMutation.mutate({ itemId: inst.id, period })
+      return
+    }
+    if (target === 'saved') {
+      if (!wasPaid) markSavedMutation.mutate({ itemId: inst.id, period })
       return
     }
     if (!wasPaid) payMutation.mutate({ id: inst.id, period })
+    if (!hasOthers) unmarkSavedMutation.mutate({ itemId: inst.id, period })
     if (target === 'paid') {
       unsettledOthers(inst, period).forEach(pid =>
         settleMutation.mutate({ id: inst.id, personId: pid, period, settled: false }))
@@ -201,6 +218,18 @@ export default function Installments() {
         ? (i.settlements || []).filter(s => !(s.person_id === personId && s.month === M && s.year === Y && (s.period ?? null) === (period ?? null)))
         : [...(i.settlements || []), { id: tempId(), installment_id: id, person_id: personId, month: M, year: Y, period: period ?? null }],
     } : i)),
+  })
+
+  const savedKey = ['saved-marks', M, Y]
+  const markSavedMutation = useOptimistic(qc, savedKey, {
+    mutationFn: ({ itemId, period }) => markSaved('installment', itemId, M, Y, period),
+    apply: (list, { itemId, period }) =>
+      [...(list || []), { item_type: 'installment', item_id: itemId, month: M, year: Y, period: period ?? null }],
+  })
+  const unmarkSavedMutation = useOptimistic(qc, savedKey, {
+    mutationFn: ({ itemId, period }) => unmarkSaved('installment', itemId, M, Y, period),
+    apply: (list, { itemId, period }) =>
+      (list || []).filter(m => !(m.item_type === 'installment' && m.item_id === itemId && (m.period ?? null) === (period ?? null))),
   })
 
   const openEdit = (e, inst) => {
@@ -300,7 +329,7 @@ export default function Installments() {
               <StatusSelect
                 className="shrink-0"
                 value={instStatus(inst, period)}
-                options={['unpaid', 'paid', 'covered']}
+                options={othersOf(inst).length > 0 ? ['unpaid', 'paid', 'covered'] : ['unpaid', 'saved', 'paid']}
                 onChange={(target) => setInstStatus(inst, period, target)}
               />
             )}

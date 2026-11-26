@@ -5,14 +5,17 @@ import { Clock } from 'lucide-react'
 //   unpaid   — nothing recorded yet
 //   paid     — settled (paid, and — if split — everyone's share is cleared)
 //   covered  — I fronted/paid it myself; others' shares are still owed back
+//   saved    — money set aside, not yet actually paid (no other participant
+//              to owe/be owed, so "covered" has no meaning here)
 const STATUS_META = {
   unpaid: { label: 'UNPAID', className: 'text-muted-foreground' },
   paid: { label: 'PAID', className: 'text-green-600 dark:text-green-400' },
   covered: { label: 'COVERED', className: 'text-amber-600 dark:text-amber-400' },
+  saved: { label: 'SAVED', className: 'text-blue-600 dark:text-blue-400' },
 }
 
-// Payment status dropdown. `options` lists which of unpaid/paid/covered apply
-// to this item (e.g. a solo item with nobody else involved has no "covered").
+// Payment status dropdown. `options` lists which states apply to this item
+// (e.g. a solo item with nobody else involved offers "saved", not "covered").
 export function StatusSelect({ value, options, onChange, className, title }) {
   return (
     <select

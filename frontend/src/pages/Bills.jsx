@@ -24,6 +24,8 @@ import { ownershipOf, awaitingAmount } from '@/lib/ownership'
 import { OwnershipStripe, OwnerChip, AwaitingChip, StatusSelect } from '@/components/shared/OwnershipBadges'
 import { settledPersonIds } from '@/lib/settlement'
 import { useDeductions, deductionsFor, remainingAmount } from '@/lib/deductions'
+import { useSavedMarks, isSaved } from '@/lib/savedMarks'
+import { markSaved, unmarkSaved } from '@/api/savedMarks'
 import { DeductionsPanel } from '@/components/shared/DeductionsPanel'
 
 const BILL_CATEGORIES = ['Rent', 'Utilities', 'Subscription', 'Insurance', 'Other']
@@ -46,6 +48,7 @@ export default function Bills() {
   const { data: bills = [], isLoading } = useQuery({ queryKey: ['bills'], queryFn: () => getBills().then(r => r.data) })
   const { data: people = [] } = useQuery({ queryKey: ['people'], queryFn: () => getPeople().then(r => r.data) })
   const allDeductions = useDeductions(MONTH, YEAR)
+  const allSaved = useSavedMarks(MONTH, YEAR)
 
   const activeBills = bills.filter(b => {
     const started = b.start_year * 100 + b.start_month <= YEAR * 100 + MONTH
@@ -101,6 +104,18 @@ export default function Bills() {
     } : b)),
   })
 
+  const savedKey = ['saved-marks', MONTH, YEAR]
+  const markSavedMutation = useOptimistic(qc, savedKey, {
+    mutationFn: ({ itemId, period }) => markSaved('bill', itemId, MONTH, YEAR, period),
+    apply: (list, { itemId, period }) =>
+      [...(list || []), { item_type: 'bill', item_id: itemId, month: MONTH, year: YEAR, period: period ?? null }],
+  })
+  const unmarkSavedMutation = useOptimistic(qc, savedKey, {
+    mutationFn: ({ itemId, period }) => unmarkSaved('bill', itemId, MONTH, YEAR, period),
+    apply: (list, { itemId, period }) =>
+      (list || []).filter(m => !(m.item_type === 'bill' && m.item_id === itemId && (m.period ?? null) === (period ?? null))),
+  })
+
   const isPaidMonthly = (bill) => bill.payments?.some(p => p.month === MONTH && p.year === YEAR && p.period == null)
   const isPaidPeriod = (bill, period) => bill.payments?.some(p => p.month === MONTH && p.year === YEAR && p.period === period)
   const isFullyPaid = (bill) => bill.frequency === 'biweekly'
@@ -116,14 +131,26 @@ export default function Bills() {
     const done = settledPersonIds(bill, MONTH, YEAR, period)
     return othersOf(bill).filter(pid => !done.has(pid))
   }
-  const billStatus = (bill, paidFlag, period) =>
-    !paidFlag ? 'unpaid' : (unsettledOthers(bill, period).length ? 'covered' : 'paid')
+  const billStatus = (bill, paidFlag, period) => {
+    const hasOthers = othersOf(bill).length > 0
+    if (!paidFlag) {
+      return !hasOthers && isSaved(allSaved, 'bill', bill.id, period) ? 'saved' : 'unpaid'
+    }
+    return hasOthers && unsettledOthers(bill, period).length ? 'covered' : 'paid'
+  }
   const setBillStatus = (bill, paidFlag, period, target) => {
+    const hasOthers = othersOf(bill).length > 0
     if (target === 'unpaid') {
       if (paidFlag) unpayMutation.mutate({ id: bill.id, period })
+      if (!hasOthers) unmarkSavedMutation.mutate({ itemId: bill.id, period })
+      return
+    }
+    if (target === 'saved') {
+      if (!paidFlag) markSavedMutation.mutate({ itemId: bill.id, period })
       return
     }
     if (!paidFlag) payMutation.mutate({ id: bill.id, period })
+    if (!hasOthers) unmarkSavedMutation.mutate({ itemId: bill.id, period })
     if (target === 'paid') {
       unsettledOthers(bill, period).forEach(pid =>
         settleMutation.mutate({ id: bill.id, personId: pid, period, settled: false }))
@@ -224,7 +251,7 @@ export default function Bills() {
                 return (
                   <div key={per} className="flex flex-col items-center gap-0.5">
                     <StatusSelect value={billStatus(bill, pPaid, per)}
-                      options={['unpaid', 'paid', 'covered']}
+                      options={othersOf(bill).length > 0 ? ['unpaid', 'paid', 'covered'] : ['unpaid', 'saved', 'paid']}
                       onChange={(target) => setBillStatus(bill, pPaid, per, target)} />
                     <span className="text-[10px] text-muted-foreground">{per === 1 ? '1–15' : '16+'}</span>
                   </div>
@@ -235,7 +262,7 @@ export default function Bills() {
             <StatusSelect
               className="shrink-0"
               value={billStatus(bill, paid, null)}
-              options={['unpaid', 'paid', 'covered']}
+              options={othersOf(bill).length > 0 ? ['unpaid', 'paid', 'covered'] : ['unpaid', 'saved', 'paid']}
               onChange={(target) => setBillStatus(bill, paid, null, target)}
             />
           )}

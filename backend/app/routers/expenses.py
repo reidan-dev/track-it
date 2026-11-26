@@ -6,6 +6,7 @@ from app.auth import get_current_user
 from app.models.user import User
 from app.models.expense import Expense, ExpenseParticipantSettlement
 from app.models.deduction import Deduction
+from app.models.saved_mark import SavedMark
 from app.schemas.expense import ExpenseCreate, ExpenseUpdate, ExpenseOut
 
 router = APIRouter(prefix="/expenses", tags=["expenses"])
@@ -113,6 +114,7 @@ def delete_expense(
     if not expense:
         raise HTTPException(status_code=404, detail="Expense not found")
     db.query(Deduction).filter(Deduction.item_type == "expense", Deduction.item_id == expense_id).delete()
+    db.query(SavedMark).filter(SavedMark.item_type == "expense", SavedMark.item_id == expense_id).delete()
     db.delete(expense)
     db.commit()
 
