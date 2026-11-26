@@ -9,6 +9,7 @@ import { Button } from '@/components/shared/Button'
 import { Input, Label, Select, Textarea } from '@/components/shared/Input'
 import { Badge } from '@/components/shared/Badge'
 import { Modal } from '@/components/shared/Modal'
+import { ConfirmDialog } from '@/components/shared/ConfirmDialog'
 import { formatCurrency, EXPENSE_CATEGORIES, getBillingPeriod } from '@/lib/utils'
 import { PaymentMethodSelect, PaymentMethodBadge } from '@/components/shared/PaymentMethodSelect'
 import { ParticipantsEditor, ME_ID } from '@/components/shared/ParticipantsEditor'
@@ -62,6 +63,7 @@ export default function Expenses() {
   const [form, setForm] = useState(EMPTY_FORM)
   const [receiptLoading, setReceiptLoading] = useState(false)
   const [search, setSearch] = useState('')
+  const [confirmDelete, setConfirmDelete] = useState(null)
   const [debounced, setDebounced] = useState('')
 
   useEffect(() => {
@@ -140,13 +142,15 @@ export default function Expenses() {
   // (the purchase already happened, so there's no "unpaid" state for it).
   const setExpStatus = (e, others, unsettledIds, creditor, target) => {
     if (creditor || others.length === 0) {
-      paidMutation.mutate({ id: e.id, is_paid: target === 'paid' })
+      paidMutation.mutate({ id: e.id, is_paid: target !== 'unpaid' })
       return
     }
     if (target === 'paid') {
       unsettledIds.forEach(pid => settleMutation.mutate({ id: e.id, personId: pid, period: null, settled: false, m: e.month, y: e.year }))
       if (!e.is_paid) paidMutation.mutate({ id: e.id, is_paid: true })
     } else {
+      // covered or unpaid: the purchase already happened, so both just mean
+      // "nobody's paid their share back yet" — there's no distinct unpaid state here.
       others.filter(pid => !unsettledIds.includes(pid)).forEach(pid =>
         settleMutation.mutate({ id: e.id, personId: pid, period: null, settled: true, m: e.month, y: e.year }))
       if (e.is_paid) paidMutation.mutate({ id: e.id, is_paid: false })
@@ -266,7 +270,7 @@ export default function Expenses() {
                   // offer COVERED/PAID.
                   const noSplit = creditor || others.length === 0
                   const status = noSplit ? (e.is_paid ? 'paid' : 'unpaid') : (unsettledIds.length ? 'covered' : 'paid')
-                  const statusOptions = noSplit ? ['unpaid', 'paid'] : ['covered', 'paid']
+                  const statusOptions = ['unpaid', 'paid', 'covered']
                   // The purchase is the advance: shares are "awaiting" unless
                   // someone else fronted it and I haven't repaid them yet.
                   const awaiting = own?.tier === 'owner' || (creditor && !e.is_paid)
@@ -281,7 +285,7 @@ export default function Expenses() {
                     <li key={e.id}>
                       <SwipeableRow actions={[
                         { icon: Pencil, label: 'Edit', onClick: () => openEdit(e), className: 'bg-blue-500' },
-                        { icon: Trash2, label: 'Delete', onClick: () => delMutation.mutate(e.id), className: 'bg-destructive' },
+                        { icon: Trash2, label: 'Delete', onClick: () => setConfirmDelete(e), className: 'bg-destructive' },
                       ]}>
                         <div className="relative py-2.5 pl-2.5 text-sm">
                           <OwnershipStripe ownership={own} />
@@ -325,7 +329,7 @@ export default function Expenses() {
                               <button onClick={() => openEdit(e)} className="hidden sm:inline-flex p-1 text-muted-foreground hover:text-foreground rounded hover:bg-accent">
                                 <Pencil className="w-3.5 h-3.5" />
                               </button>
-                              <button onClick={() => delMutation.mutate(e.id)} className="hidden sm:inline-flex p-1 text-muted-foreground hover:text-destructive rounded hover:bg-accent">
+                              <button onClick={() => setConfirmDelete(e)} className="hidden sm:inline-flex p-1 text-muted-foreground hover:text-destructive rounded hover:bg-accent">
                                 <Trash2 className="w-3.5 h-3.5" />
                               </button>
                             </div>
@@ -455,6 +459,13 @@ export default function Expenses() {
           </div>
         </form>
       </Modal>
+
+      <ConfirmDialog
+        open={confirmDelete != null}
+        message={`Delete "${confirmDelete?.name || confirmDelete?.note || confirmDelete?.category}"? This can't be undone.`}
+        onCancel={() => setConfirmDelete(null)}
+        onConfirm={() => { delMutation.mutate(confirmDelete.id); setConfirmDelete(null) }}
+      />
     </div>
     </PullToRefresh>
   )

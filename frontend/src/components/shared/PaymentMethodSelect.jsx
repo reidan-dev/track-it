@@ -1,4 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
+import { Link } from 'react-router-dom'
 import { getPaymentMethods } from '@/api/paymentMethods'
 import { cn } from '@/lib/utils'
 
@@ -16,7 +17,7 @@ export function PaymentMethodSelect({ value, onChange }) {
   if (methods.length === 0) {
     return (
       <p className="text-xs text-muted-foreground">
-        No payment methods set up. <a href="/payment-methods" className="underline hover:text-foreground">Add some →</a>
+        No payment methods set up. <Link to="/settings" className="underline hover:text-foreground">Add some →</Link>
       </p>
     )
   }

@@ -95,6 +95,10 @@ def update_payment_method(
     update = data.model_dump(exclude_unset=True)
     if "balance" in update:
         pm.balance_updated_at = datetime.utcnow()
+    if "name" in update and update["name"] != pm.name:
+        db.query(Expense).filter(
+            Expense.user_id == current_user.id, Expense.payment_method == pm.name,
+        ).update({"payment_method": update["name"]})
     for field, value in update.items():
         setattr(pm, field, value)
     db.commit()

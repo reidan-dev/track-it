@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, useCallback } from 'react'
 import { Delete, Fingerprint, Lock } from 'lucide-react'
 import {
-  isLockEnabled, getTimeoutMs, verifyPin, isBiometricConfigured, verifyBiometric,
+  isLockEnabled, getTimeoutMs, verifyPin, isBiometricConfigured, verifyBiometric, getPinLockoutMs,
 } from '@/lib/appLock'
 
 const PIN_LENGTH = 4
@@ -10,7 +10,15 @@ function LockScreen({ onUnlocked }) {
   const [pin, setPin] = useState('')
   const [error, setError] = useState(false)
   const [bioFailed, setBioFailed] = useState(false)
+  const [lockoutMs, setLockoutMs] = useState(() => getPinLockoutMs())
   const hasBio = isBiometricConfigured()
+
+  // Tick the lockout countdown so the keypad re-enables itself once it expires.
+  useEffect(() => {
+    if (lockoutMs <= 0) return
+    const id = setInterval(() => setLockoutMs(getPinLockoutMs()), 500)
+    return () => clearInterval(id)
+  }, [lockoutMs])
 
   const tryBiometric = useCallback(async () => {
     if (!hasBio) return
@@ -29,11 +37,13 @@ function LockScreen({ onUnlocked }) {
       onUnlocked()
     } else {
       setError(true)
+      setLockoutMs(getPinLockoutMs())
       setTimeout(() => { setError(false); setPin('') }, 500)
     }
   }, [onUnlocked])
 
   const press = (d) => {
+    if (lockoutMs > 0) return
     setPin(prev => {
       if (prev.length >= PIN_LENGTH) return prev
       const next = prev + d
@@ -49,7 +59,9 @@ function LockScreen({ onUnlocked }) {
         <Lock className="w-7 h-7" />
       </div>
       <h1 className="text-lg font-semibold">track.it is locked</h1>
-      <p className="text-sm text-muted-foreground mt-1">Enter your PIN to continue</p>
+      <p className="text-sm text-muted-foreground mt-1">
+        {lockoutMs > 0 ? `Too many attempts — try again in ${Math.ceil(lockoutMs / 1000)}s` : 'Enter your PIN to continue'}
+      </p>
 
       {/* PIN dots */}
       <div className={`flex gap-4 my-8 ${error ? 'animate-[shake_0.4s]' : ''}`}>
@@ -63,7 +75,7 @@ function LockScreen({ onUnlocked }) {
       </div>
 
       {/* Keypad */}
-      <div className="grid grid-cols-3 gap-3 w-full max-w-xs">
+      <div className={`grid grid-cols-3 gap-3 w-full max-w-xs ${lockoutMs > 0 ? 'opacity-40 pointer-events-none' : ''}`}>
         {[1, 2, 3, 4, 5, 6, 7, 8, 9].map(n => (
           <button key={n} onClick={() => press(String(n))}
             className="h-16 rounded-2xl bg-muted/60 text-2xl font-semibold active:bg-accent transition-colors">

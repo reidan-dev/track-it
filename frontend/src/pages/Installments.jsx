@@ -9,6 +9,7 @@ import { Input, Label, Select, Textarea } from '@/components/shared/Input'
 import { Badge } from '@/components/shared/Badge'
 import { ProgressBar } from '@/components/shared/ProgressBar'
 import { Modal } from '@/components/shared/Modal'
+import { ConfirmDialog } from '@/components/shared/ConfirmDialog'
 import { formatCurrency, getBillingPeriod } from '@/lib/utils'
 import { PaymentMethodSelect, PaymentMethodBadge } from '@/components/shared/PaymentMethodSelect'
 import { ParticipantsEditor, ME_ID } from '@/components/shared/ParticipantsEditor'
@@ -77,6 +78,7 @@ export default function Installments() {
   const [form, setForm] = useState(EMPTY_FORM)
   const [openIds, setOpenIds] = useState({})
   const toggleOpen = (id) => setOpenIds(o => ({ ...o, [id]: !o[id] }))
+  const [confirmDelete, setConfirmDelete] = useState(null)
 
   const { data: installments = [], isLoading } = useQuery({
     queryKey: ['installments'],
@@ -298,7 +300,7 @@ export default function Installments() {
               <StatusSelect
                 className="shrink-0"
                 value={instStatus(inst, period)}
-                options={othersOf(inst).length > 0 ? ['unpaid', 'paid', 'covered'] : ['unpaid', 'paid']}
+                options={['unpaid', 'paid', 'covered']}
                 onChange={(target) => setInstStatus(inst, period, target)}
               />
             )}
@@ -380,7 +382,7 @@ export default function Installments() {
             />
             <div className="flex justify-end gap-1.5 pt-0.5">
               <button onClick={e => openEdit(e, inst)} className="flex items-center gap-1 text-xs px-2 py-1 text-muted-foreground hover:text-foreground rounded hover:bg-accent"><Pencil className="w-3.5 h-3.5" />Edit</button>
-              <button onClick={() => delMutation.mutate(inst.id)} className="flex items-center gap-1 text-xs px-2 py-1 text-muted-foreground hover:text-destructive rounded hover:bg-accent"><Trash2 className="w-3.5 h-3.5" />Delete</button>
+              <button onClick={() => setConfirmDelete(inst)} className="flex items-center gap-1 text-xs px-2 py-1 text-muted-foreground hover:text-destructive rounded hover:bg-accent"><Trash2 className="w-3.5 h-3.5" />Delete</button>
             </div>
           </div>
         )}
@@ -549,6 +551,13 @@ export default function Installments() {
 
         </form>
       </Modal>
+
+      <ConfirmDialog
+        open={confirmDelete != null}
+        message={`Delete "${confirmDelete?.name}"? This can't be undone.`}
+        onCancel={() => setConfirmDelete(null)}
+        onConfirm={() => { delMutation.mutate(confirmDelete.id); setConfirmDelete(null) }}
+      />
     </div>
   )
 }

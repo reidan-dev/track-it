@@ -9,6 +9,7 @@ import { Button } from '@/components/shared/Button'
 import { Input, Label, Select } from '@/components/shared/Input'
 import { Badge } from '@/components/shared/Badge'
 import { Modal } from '@/components/shared/Modal'
+import { ConfirmDialog } from '@/components/shared/ConfirmDialog'
 import { PersonSelect, personName } from '@/components/shared/PersonSelect'
 import { ParticipantsEditor, ParticipantsBadge, ME_ID } from '@/components/shared/ParticipantsEditor'
 import { useDeductions, deductionsFor } from '@/lib/deductions'
@@ -53,6 +54,7 @@ function RecurringIncomeRow({ entry, month, year, people, allDeductions, onEdit 
   const [editingAmount, setEditingAmount] = useState(false)
   const [amountInput, setAmountInput] = useState('')
   const [period, setPeriod] = useState(entry.period || 1)
+  const [confirmDelete, setConfirmDelete] = useState(false)
 
   const invalidate = () => {
     qc.invalidateQueries({ queryKey: ['income'] })
@@ -131,11 +133,18 @@ function RecurringIncomeRow({ entry, month, year, people, allDeductions, onEdit 
             <button onClick={() => onEdit(entry)} className="p-1 text-muted-foreground hover:text-foreground rounded hover:bg-accent">
               <Pencil className="w-3.5 h-3.5" />
             </button>
-            <button onClick={() => delMutation.mutate()} className="p-1 text-muted-foreground hover:text-destructive rounded hover:bg-accent">
+            <button onClick={() => setConfirmDelete(true)} className="p-1 text-muted-foreground hover:text-destructive rounded hover:bg-accent">
               <Trash2 className="w-3.5 h-3.5" />
             </button>
           </div>
         </div>
+
+        <ConfirmDialog
+          open={confirmDelete}
+          message={`Delete the recurring income "${entry.source}"? This removes the whole recurring template, not just this month. This can't be undone.`}
+          onCancel={() => setConfirmDelete(false)}
+          onConfirm={() => { delMutation.mutate(); setConfirmDelete(false) }}
+        />
 
         {editingAmount && (
           <form onSubmit={confirmEdit} className="flex items-center gap-1.5 mt-2">
@@ -182,6 +191,7 @@ export default function Income() {
   const [showForm, setShowForm] = useState(false)
   const [editingId, setEditingId] = useState(null)
   const [form, setForm] = useState(EMPTY_FORM)
+  const [confirmDelete, setConfirmDelete] = useState(null)
 
   const { data: entries = [], isLoading } = useQuery({
     queryKey: ['income', month, year],
@@ -323,7 +333,7 @@ export default function Income() {
                   <button onClick={() => openEdit(e)} className="p-1 text-muted-foreground hover:text-foreground rounded hover:bg-accent">
                     <Pencil className="w-3.5 h-3.5" />
                   </button>
-                  <button onClick={() => delMutation.mutate(e.id)} className="p-1 text-muted-foreground hover:text-destructive rounded hover:bg-accent">
+                  <button onClick={() => setConfirmDelete(e)} className="p-1 text-muted-foreground hover:text-destructive rounded hover:bg-accent">
                     <Trash2 className="w-3.5 h-3.5" />
                   </button>
                 </div>
@@ -424,6 +434,13 @@ export default function Income() {
           </div>
         </form>
       </Modal>
+
+      <ConfirmDialog
+        open={confirmDelete != null}
+        message={`Delete "${confirmDelete?.source}"? This can't be undone.`}
+        onCancel={() => setConfirmDelete(null)}
+        onConfirm={() => { delMutation.mutate(confirmDelete.id); setConfirmDelete(null) }}
+      />
     </div>
   )
 }

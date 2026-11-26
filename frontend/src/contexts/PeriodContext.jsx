@@ -1,4 +1,4 @@
-import { createContext, useContext, useState } from 'react'
+import { createContext, useContext, useMemo, useState } from 'react'
 
 const PeriodContext = createContext(null)
 const now = new Date()
@@ -20,7 +20,7 @@ export function PeriodProvider({ children }) {
     setMonth((idx % 12) + 1)
   }
 
-  const value = {
+  const value = useMemo(() => ({
     month,
     year,
     setMonth,
@@ -29,7 +29,7 @@ export function PeriodProvider({ children }) {
     next: () => shift(1),
     reset: () => { setMonth(CUR_MONTH); setYear(CUR_YEAR) },
     isCurrent: month === CUR_MONTH && year === CUR_YEAR,
-  }
+  }), [month, year])
 
   return <PeriodContext.Provider value={value}>{children}</PeriodContext.Provider>
 }

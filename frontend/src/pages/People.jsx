@@ -6,6 +6,7 @@ import { Button } from '@/components/shared/Button'
 import { Input, Label, Select, Textarea } from '@/components/shared/Input'
 import { Badge } from '@/components/shared/Badge'
 import { Modal } from '@/components/shared/Modal'
+import { ConfirmDialog } from '@/components/shared/ConfirmDialog'
 import { formatCurrency, RELATIONSHIP_TYPES } from '@/lib/utils'
 import { cn } from '@/lib/utils'
 import { Plus, Trash2, ChevronRight, Smile, Pencil } from 'lucide-react'
@@ -122,6 +123,7 @@ export default function People({ embedded = false }) {
   const [showAdd, setShowAdd] = useState(false)
   const [editingId, setEditingId] = useState(null)
   const [selected, setSelected] = useState(null)
+  const [confirmDelete, setConfirmDelete] = useState(null)
   const [form, setForm] = useState(EMPTY_FORM)
 
   const { data: people = [], isLoading } = useQuery({ queryKey: ['people'], queryFn: () => getPeople().then(r => r.data) })
@@ -215,7 +217,7 @@ export default function People({ embedded = false }) {
                   <Pencil className="w-3.5 h-3.5" />
                 </button>
                 <button
-                  onClick={e => { e.stopPropagation(); delMutation.mutate(p.id) }}
+                  onClick={e => { e.stopPropagation(); setConfirmDelete(p) }}
                   className="p-1.5 text-muted-foreground hover:text-destructive rounded hover:bg-accent"
                 >
                   <Trash2 className="w-3.5 h-3.5" />
@@ -322,6 +324,13 @@ export default function People({ embedded = false }) {
 
         </form>
       </Modal>
+
+      <ConfirmDialog
+        open={confirmDelete != null}
+        message={`Delete "${confirmDelete?.name}"? This can't be undone.`}
+        onCancel={() => setConfirmDelete(null)}
+        onConfirm={() => { delMutation.mutate(confirmDelete.id); setConfirmDelete(null) }}
+      />
     </div>
   )
 }

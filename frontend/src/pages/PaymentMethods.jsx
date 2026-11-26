@@ -5,6 +5,7 @@ import { Card, CardContent } from '@/components/shared/Card'
 import { Button } from '@/components/shared/Button'
 import { Input, Label } from '@/components/shared/Input'
 import { Modal } from '@/components/shared/Modal'
+import { ConfirmDialog } from '@/components/shared/ConfirmDialog'
 import { cn, formatCurrency } from '@/lib/utils'
 import { Plus, Trash2, Pencil, Star } from 'lucide-react'
 import Picker from '@emoji-mart/react'
@@ -90,6 +91,7 @@ export default function PaymentMethods({ embedded = false }) {
   const [showForm, setShowForm] = useState(false)
   const [editingId, setEditingId] = useState(null)
   const [form, setForm] = useState(EMPTY_FORM)
+  const [confirmDelete, setConfirmDelete] = useState(null)
 
   const { data: methods = [], isLoading } = useQuery({
     queryKey: ['payment-methods'],
@@ -164,7 +166,7 @@ export default function PaymentMethods({ embedded = false }) {
                 <button onClick={() => openEdit(m)} className="p-1.5 text-muted-foreground hover:text-foreground rounded hover:bg-accent">
                   <Pencil className="w-3.5 h-3.5" />
                 </button>
-                <button onClick={() => delMutation.mutate(m.id)} className="p-1.5 text-muted-foreground hover:text-destructive rounded hover:bg-accent">
+                <button onClick={() => setConfirmDelete(m)} className="p-1.5 text-muted-foreground hover:text-destructive rounded hover:bg-accent">
                   <Trash2 className="w-3.5 h-3.5" />
                 </button>
               </div>
@@ -221,6 +223,13 @@ export default function PaymentMethods({ embedded = false }) {
 
         </form>
       </Modal>
+
+      <ConfirmDialog
+        open={confirmDelete != null}
+        message={`Delete "${confirmDelete?.name}"? This can't be undone.`}
+        onCancel={() => setConfirmDelete(null)}
+        onConfirm={() => { delMutation.mutate(confirmDelete.id); setConfirmDelete(null) }}
+      />
     </div>
   )
 }

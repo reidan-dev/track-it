@@ -14,13 +14,14 @@ export function isSplit(entry) {
   return (entry.participants?.length || 0) > 1
 }
 
-// Would every participant be settled for this period if `personId` flips to
-// `willBeSettled`? Used to auto-mark the whole item paid once everyone's in.
+// Would every OTHER participant be settled for this period if `personId`
+// flips to `willBeSettled`? Used to auto-mark the whole item paid once
+// everyone's in. "Me" (0) never gets a settlement row, so it's excluded.
 export function allSettledAfterToggle(entry, month, year, period, personId, willBeSettled) {
-  const parts = entry.participants || []
-  if (parts.length === 0) return false
+  const others = (entry.participants || []).filter(p => p !== 0)
+  if (others.length === 0) return false
   const set = settledPersonIds(entry, month, year, period)
   if (willBeSettled) set.add(personId)
   else set.delete(personId)
-  return parts.every(p => set.has(p))
+  return others.every(p => set.has(p))
 }

@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import StreamingResponse
 from sqlalchemy.orm import Session
 from datetime import date
@@ -25,6 +25,9 @@ def export_module(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
+    if module not in ("expenses", "bills", "installments", "loans", "income"):
+        raise HTTPException(status_code=400, detail="Unknown export module")
+
     output = io.StringIO()
     writer = csv.writer(output)
 
@@ -46,7 +49,7 @@ def export_module(
     elif module == "installments":
         writer.writerow(["id", "name", "total_amount", "installment_amount", "total_terms", "terms_paid", "status"])
         for i in db.query(Installment).filter(Installment.user_id == current_user.id).all():
-            writer.writerow([i.id, i.name, i.total_amount, i.installment_amount, i.total_terms, i.terms_paid, i.status])
+            writer.writerow([i.id, i.name, i.installment_amount * i.total_terms, i.installment_amount, i.total_terms, i.terms_paid, i.status])
 
     elif module == "loans":
         writer.writerow(["id", "direction", "principal", "interest_rate", "total_terms", "terms_paid", "status"])

@@ -8,6 +8,7 @@ import { Button } from '@/components/shared/Button'
 import { Input, Label, Select, Textarea } from '@/components/shared/Input'
 import { Badge } from '@/components/shared/Badge'
 import { Modal } from '@/components/shared/Modal'
+import { ConfirmDialog } from '@/components/shared/ConfirmDialog'
 import { formatCurrency, getBillingPeriod } from '@/lib/utils'
 import { PaymentMethodSelect, PaymentMethodBadge } from '@/components/shared/PaymentMethodSelect'
 import { ParticipantsEditor, ME_ID } from '@/components/shared/ParticipantsEditor'
@@ -40,6 +41,7 @@ export default function Bills() {
   const [form, setForm] = useState(EMPTY_FORM)
   const [openIds, setOpenIds] = useState({})
   const toggleOpen = (id) => setOpenIds(o => ({ ...o, [id]: !o[id] }))
+  const [confirmDelete, setConfirmDelete] = useState(null)
 
   const { data: bills = [], isLoading } = useQuery({ queryKey: ['bills'], queryFn: () => getBills().then(r => r.data) })
   const { data: people = [] } = useQuery({ queryKey: ['people'], queryFn: () => getPeople().then(r => r.data) })
@@ -222,7 +224,7 @@ export default function Bills() {
                 return (
                   <div key={per} className="flex flex-col items-center gap-0.5">
                     <StatusSelect value={billStatus(bill, pPaid, per)}
-                      options={othersOf(bill).length > 0 ? ['unpaid', 'paid', 'covered'] : ['unpaid', 'paid']}
+                      options={['unpaid', 'paid', 'covered']}
                       onChange={(target) => setBillStatus(bill, pPaid, per, target)} />
                     <span className="text-[10px] text-muted-foreground">{per === 1 ? '1–15' : '16+'}</span>
                   </div>
@@ -233,7 +235,7 @@ export default function Bills() {
             <StatusSelect
               className="shrink-0"
               value={billStatus(bill, paid, null)}
-              options={othersOf(bill).length > 0 ? ['unpaid', 'paid', 'covered'] : ['unpaid', 'paid']}
+              options={['unpaid', 'paid', 'covered']}
               onChange={(target) => setBillStatus(bill, paid, null, target)}
             />
           )}
@@ -304,7 +306,7 @@ export default function Bills() {
             />
             <div className="flex justify-end gap-1.5 pt-0.5">
               <button onClick={e => openEdit(e, bill)} className="flex items-center gap-1 text-xs px-2 py-1 text-muted-foreground hover:text-foreground rounded hover:bg-accent"><Pencil className="w-3.5 h-3.5" />Edit</button>
-              <button onClick={() => delMutation.mutate(bill.id)} className="flex items-center gap-1 text-xs px-2 py-1 text-muted-foreground hover:text-destructive rounded hover:bg-accent"><Trash2 className="w-3.5 h-3.5" />Delete</button>
+              <button onClick={() => setConfirmDelete(bill)} className="flex items-center gap-1 text-xs px-2 py-1 text-muted-foreground hover:text-destructive rounded hover:bg-accent"><Trash2 className="w-3.5 h-3.5" />Delete</button>
             </div>
           </div>
         )}
@@ -432,6 +434,13 @@ export default function Bills() {
 
         </form>
       </Modal>
+
+      <ConfirmDialog
+        open={confirmDelete != null}
+        message={`Delete "${confirmDelete?.name}"? This can't be undone.`}
+        onCancel={() => setConfirmDelete(null)}
+        onConfirm={() => { delMutation.mutate(confirmDelete.id); setConfirmDelete(null) }}
+      />
     </div>
   )
 }

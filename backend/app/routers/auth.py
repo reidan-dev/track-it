@@ -35,7 +35,7 @@ def _set_refresh_cookie(response: Response, refresh_token: str) -> None:
         httponly=True,
         max_age=settings.refresh_token_expire_days * 86400,
         samesite="lax",
-        secure=False,
+        secure=bool(settings.public_base_url),
     )
 
 

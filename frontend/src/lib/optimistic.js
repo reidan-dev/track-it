@@ -15,6 +15,10 @@ import { useMutation } from '@tanstack/react-query'
 export function useOptimistic(qc, key, { mutationFn, apply, onSuccess, also = [] }) {
   return useMutation({
     mutationFn,
+    // Mutations sharing a key run one at a time: a click that fires several
+    // (pay + settle N people) would otherwise race, and an earlier one's
+    // error-rollback could stomp changes a later, already-succeeded one made.
+    scope: { id: key.join(',') },
     onMutate: async (vars) => {
       await qc.cancelQueries({ queryKey: key })
       const prev = qc.getQueryData(key)

@@ -8,6 +8,7 @@ import { Button } from '@/components/shared/Button'
 import { Input, Label, Select, Textarea } from '@/components/shared/Input'
 import { Badge } from '@/components/shared/Badge'
 import { Modal } from '@/components/shared/Modal'
+import { ConfirmDialog } from '@/components/shared/ConfirmDialog'
 import { formatCurrency } from '@/lib/utils'
 import { Plus, Trash2, Pencil } from 'lucide-react'
 import { useOptimistic, tempId } from '@/lib/optimistic'
@@ -22,6 +23,7 @@ export default function Loans() {
   const [showForm, setShowForm] = useState(false)
   const [editingId, setEditingId] = useState(null)
   const [showPay, setShowPay] = useState(null)
+  const [confirmDelete, setConfirmDelete] = useState(null)
   const [form, setForm] = useState(EMPTY_FORM)
   const [payAmount, setPayAmount] = useState('')
   const [payNote, setPayNote] = useState('')
@@ -153,7 +155,7 @@ export default function Loans() {
                 <button onClick={e => openEdit(e, loan)} className="p-1.5 text-muted-foreground hover:text-foreground rounded hover:bg-accent">
                   <Pencil className="w-3.5 h-3.5" />
                 </button>
-                <button onClick={() => delMutation.mutate(loan.id)} className="p-1.5 text-muted-foreground hover:text-destructive rounded hover:bg-accent">
+                <button onClick={() => setConfirmDelete(loan)} className="p-1.5 text-muted-foreground hover:text-destructive rounded hover:bg-accent">
                   <Trash2 className="w-3.5 h-3.5" />
                 </button>
               </div>
@@ -216,7 +218,7 @@ export default function Loans() {
         footer={
           <div className="flex justify-end gap-2">
             <Button variant="outline" onClick={() => setShowPay(null)}>Cancel</Button>
-            <Button onClick={() => payMutation.mutate({ id: showPay, amount: payAmount, note: payNote })} disabled={payMutation.isPending}>Save</Button>
+            <Button onClick={() => payMutation.mutate({ id: showPay, amount: payAmount, note: payNote })} disabled={payMutation.isPending || !payAmount || parseFloat(payAmount) <= 0}>Save</Button>
           </div>
         }
       >
@@ -225,6 +227,13 @@ export default function Loans() {
           <div className="space-y-1.5"><Label>Note</Label><Input value={payNote} onChange={e => setPayNote(e.target.value)} /></div>
         </div>
       </Modal>
+
+      <ConfirmDialog
+        open={confirmDelete != null}
+        message={`Delete this loan with ${getPerson(confirmDelete?.person_id)?.name || 'Unknown'}? This can't be undone.`}
+        onCancel={() => setConfirmDelete(null)}
+        onConfirm={() => { delMutation.mutate(confirmDelete.id); setConfirmDelete(null) }}
+      />
     </div>
   )
 }

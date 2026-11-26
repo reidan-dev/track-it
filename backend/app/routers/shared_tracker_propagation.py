@@ -150,4 +150,18 @@ def sync_paid(db: Session, entry: SharedTrackerEntry) -> None:
         if payment:
             payment.amount_paid = entry.amount
             payment.period = entry.period
+            bill = db.query(Bill).filter(Bill.id == payment.bill_id).first()
+            if bill:
+                bill.amount = entry.amount
+                bill.participants = entry.participants or [0]
+                bill.participant_amounts = entry.participant_amounts or {}
+    elif entry.linked_record_type == "installment_payment":
+        payment = db.query(InstallmentPayment).filter(InstallmentPayment.id == entry.linked_record_id).first()
+        if payment:
+            payment.period = entry.period
+            inst = db.query(Installment).filter(Installment.id == payment.installment_id).first()
+            if inst:
+                inst.installment_amount = entry.amount or 0
+                inst.participants = entry.participants or [0]
+                inst.participant_amounts = entry.participant_amounts or {}
     db.flush()

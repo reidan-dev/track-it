@@ -30,6 +30,11 @@ function personEmoji(pid, people) {
 export function SplitTracker({ entry, amount, people, month, year, onToggle, deductions = [], period: forcedPeriod }) {
   const participants = entry.participants || []
   if (participants.length <= 1) return null
+  // "Me" never gets a settlement row (there's no one to settle with
+  // yourself), so there's nothing for a chip to toggle — only show the
+  // others. `participants` (including Me) still drives the share math below.
+  const others = participants.filter(pid => pid !== ME_ID)
+  if (others.length === 0) return null
 
   const biweekly = entry.frequency === 'biweekly'
   const periods = forcedPeriod !== undefined ? [forcedPeriod] : (biweekly ? [1, 2] : [null])
@@ -49,7 +54,7 @@ export function SplitTracker({ entry, amount, people, month, year, onToggle, ded
         const shares = effectiveShares(amount, participants, entry.participant_amounts, periodDeds)
         return (
         <div key={period ?? 'm'} className="flex items-center gap-1.5 flex-wrap">
-          {participants.map(pid => {
+          {others.map(pid => {
             const settled = isSettled(pid, period)
             const share = shares[pid] ?? 0
             return (

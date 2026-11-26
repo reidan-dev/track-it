@@ -13,7 +13,16 @@ export const CURRENCY_SYMBOLS = {
   SGD: 'S$',
 }
 
-export function formatCurrency(amount, currency = 'PHP') {
+// The account's chosen currency, applied once settings load (see App.jsx).
+// shortcut: a module-level global instead of threading currency through every
+// formatCurrency call site; fine since this app shows one currency at a time
+// for the whole account, not per-entry — upgrade to context if that changes.
+let globalCurrency = 'PHP'
+export function setGlobalCurrency(currency) {
+  globalCurrency = currency || 'PHP'
+}
+
+export function formatCurrency(amount, currency = globalCurrency) {
   const symbol = CURRENCY_SYMBOLS[currency] || currency
   return `${symbol}${Number(amount).toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
 }

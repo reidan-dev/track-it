@@ -6,6 +6,9 @@ from app.auth import get_current_user
 from app.models.user import User
 from app.models.person import Person
 from app.models.loan import Loan
+from app.models.bill import Bill
+from app.models.installment import Installment
+from app.models.shared_tracker import SharedTrackerRow, SharedTrackerEntry
 from app.schemas.person import PersonCreate, PersonUpdate, PersonOut, PersonSummaryOut
 
 router = APIRouter(prefix="/people", tags=["people"])
@@ -58,6 +61,16 @@ def delete_person(
     person = db.query(Person).filter(Person.id == person_id, Person.user_id == current_user.id).first()
     if not person:
         raise HTTPException(status_code=404, detail="Person not found")
+    if db.query(Loan).filter(Loan.user_id == current_user.id, Loan.person_id == person_id).first():
+        raise HTTPException(status_code=400, detail="This person has a loan on record — settle or delete it first")
+    db.query(Bill).filter(Bill.user_id == current_user.id, Bill.payable_to == person_id).update({"payable_to": None})
+    db.query(Installment).filter(Installment.user_id == current_user.id, Installment.payable_to == person_id).update({"payable_to": None})
+    db.query(SharedTrackerEntry).filter(
+        SharedTrackerEntry.held_by == person_id,
+        SharedTrackerEntry.row_id.in_(
+            db.query(SharedTrackerRow.id).filter(SharedTrackerRow.user_id == current_user.id)
+        ),
+    ).update({"held_by": None}, synchronize_session=False)
     db.delete(person)
     db.commit()
 

@@ -54,10 +54,32 @@ export async function setPin(pin, timeoutMs) {
   setLockConfig({ ...c, enabled: true, salt, pinHash, timeoutMs: timeoutMs ?? c.timeoutMs ?? DEFAULT_TIMEOUT_MS })
 }
 
+const MAX_PIN_ATTEMPTS = 5
+const BASE_LOCKOUT_MS = 30_000 // doubles each additional failure past the limit
+
+// Ms remaining before another PIN guess is allowed; 0 if not locked out.
+export function getPinLockoutMs() {
+  const until = getLockConfig().pinLockedUntil || 0
+  return Math.max(0, until - Date.now())
+}
+
 export async function verifyPin(pin) {
   const c = getLockConfig()
   if (!c.pinHash || !c.salt) return false
-  return (await hashPin(pin, c.salt)) === c.pinHash
+  if (getPinLockoutMs() > 0) return false
+  const ok = (await hashPin(pin, c.salt)) === c.pinHash
+  const fresh = getLockConfig()
+  if (ok) {
+    setLockConfig({ ...fresh, pinFailCount: 0, pinLockedUntil: 0 })
+  } else {
+    const failCount = (fresh.pinFailCount || 0) + 1
+    const update = { ...fresh, pinFailCount: failCount }
+    if (failCount >= MAX_PIN_ATTEMPTS) {
+      update.pinLockedUntil = Date.now() + BASE_LOCKOUT_MS * 2 ** (failCount - MAX_PIN_ATTEMPTS)
+    }
+    setLockConfig(update)
+  }
+  return ok
 }
 
 export function setTimeoutPref(timeoutMs) {
