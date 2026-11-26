@@ -11,7 +11,7 @@ const STATUS_META = {
   unpaid: { label: 'UNPAID', className: 'text-muted-foreground' },
   paid: { label: 'PAID', className: 'text-green-600 dark:text-green-400' },
   covered: { label: 'COVERED', className: 'text-amber-600 dark:text-amber-400' },
-  saved: { label: 'SAVED', className: 'text-blue-600 dark:text-blue-400' },
+  saved: { label: 'SAVED', className: 'text-amber-600 dark:text-amber-400' },
 }
 
 // Payment status dropdown. `options` lists which states apply to this item
