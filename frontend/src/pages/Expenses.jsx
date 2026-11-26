@@ -21,7 +21,7 @@ import { SkeletonList } from '@/components/shared/Loading'
 import { PersonAvatars } from '@/components/shared/PersonAvatars'
 import { involvedPeople } from '@/lib/involved'
 import { ownershipOf, awaitingAmount } from '@/lib/ownership'
-import { OwnershipStripe, OwnerChip, AwaitingChip, TriCheck } from '@/components/shared/OwnershipBadges'
+import { OwnershipStripe, OwnerChip, AwaitingChip, StatusSelect } from '@/components/shared/OwnershipBadges'
 import { settledPersonIds, isSplit, allSettledAfterToggle } from '@/lib/settlement'
 import { useDeductions, deductionsFor, remainingAmount } from '@/lib/deductions'
 import { DeductionsPanel } from '@/components/shared/DeductionsPanel'
@@ -135,6 +135,24 @@ export default function Expenses() {
     else if (!allPaid && e.is_paid) paidMutation.mutate({ id: e.id, is_paid: false })
   }
 
+  // Payment status dropdown. Creditor expenses (or no split) stay binary
+  // UNPAID/PAID; a split I fronted for others goes COVERED ↔ PAID instead
+  // (the purchase already happened, so there's no "unpaid" state for it).
+  const setExpStatus = (e, others, unsettledIds, creditor, target) => {
+    if (creditor || others.length === 0) {
+      paidMutation.mutate({ id: e.id, is_paid: target === 'paid' })
+      return
+    }
+    if (target === 'paid') {
+      unsettledIds.forEach(pid => settleMutation.mutate({ id: e.id, personId: pid, period: null, settled: false, m: e.month, y: e.year }))
+      if (!e.is_paid) paidMutation.mutate({ id: e.id, is_paid: true })
+    } else {
+      others.filter(pid => !unsettledIds.includes(pid)).forEach(pid =>
+        settleMutation.mutate({ id: e.id, personId: pid, period: null, settled: true, m: e.month, y: e.year }))
+      if (e.is_paid) paidMutation.mutate({ id: e.id, is_paid: false })
+    }
+  }
+
   const openEdit = (e) => {
     setForm({
       name: e.name || '',
@@ -242,26 +260,13 @@ export default function Expenses() {
                   const own = ownershipOf(e, people)
                   const others = parts.filter(p => p !== ME_ID)
                   const unsettledIds = others.filter(pid => !settledPersonIds(e, e.month, e.year).has(pid))
-                  // Tri-state check. Creditor expenses stay binary (green =
-                  // repaid them). Split expenses I paid for skip "empty" —
-                  // the purchase already happened — so they cycle yellow ↔ green.
-                  let checkState, cycleCheck
-                  if (creditor || others.length === 0) {
-                    checkState = e.is_paid ? 'green' : 'empty'
-                    cycleCheck = () => paidMutation.mutate({ id: e.id, is_paid: !e.is_paid })
-                  } else if (unsettledIds.length) {
-                    checkState = 'yellow'
-                    cycleCheck = () => {
-                      unsettledIds.forEach(pid => settleMutation.mutate({ id: e.id, personId: pid, period: null, settled: false, m: e.month, y: e.year }))
-                      if (!e.is_paid) paidMutation.mutate({ id: e.id, is_paid: true })
-                    }
-                  } else {
-                    checkState = 'green'
-                    cycleCheck = () => {
-                      others.forEach(pid => settleMutation.mutate({ id: e.id, personId: pid, period: null, settled: true, m: e.month, y: e.year }))
-                      if (e.is_paid) paidMutation.mutate({ id: e.id, is_paid: false })
-                    }
-                  }
+                  // Status dropdown. Creditor expenses (or no split) stay
+                  // binary UNPAID/PAID. Split expenses I paid for skip
+                  // "unpaid" — the purchase already happened — so they only
+                  // offer COVERED/PAID.
+                  const noSplit = creditor || others.length === 0
+                  const status = noSplit ? (e.is_paid ? 'paid' : 'unpaid') : (unsettledIds.length ? 'covered' : 'paid')
+                  const statusOptions = noSplit ? ['unpaid', 'paid'] : ['covered', 'paid']
                   // The purchase is the advance: shares are "awaiting" unless
                   // someone else fronted it and I haven't repaid them yet.
                   const awaiting = own?.tier === 'owner' || (creditor && !e.is_paid)
@@ -281,18 +286,12 @@ export default function Expenses() {
                         <div className="relative py-2.5 pl-2.5 text-sm">
                           <OwnershipStripe ownership={own} />
                           <div className="flex items-center justify-between gap-2">
-                            <TriCheck
+                            <StatusSelect
                               className="shrink-0"
-                              state={checkState}
-                              hasOthers={others.length > 0}
-                              onCycle={cycleCheck}
-                              titles={creditor ? {
-                                empty: `Tap once you've repaid ${personName(people, creditor)}`,
-                                green: `Repaid ${personName(people, creditor)} — tap to undo`,
-                              } : others.length ? {
-                                yellow: 'You paid — awaiting their shares · tap once everyone paid you back',
-                                green: 'Everyone paid you back — tap to undo',
-                              } : {}}
+                              value={status}
+                              options={statusOptions}
+                              onChange={(target) => setExpStatus(e, others, unsettledIds, creditor, target)}
+                              title={creditor ? `Repaid ${personName(people, creditor)}?` : undefined}
                             />
                             <div className="min-w-0 flex-1">
                               {e.name && <p className="font-medium text-sm flex items-center gap-1.5 min-w-0"><span className={cn('truncate', e.is_paid && 'text-muted-foreground line-through')}>{e.name}</span><OwnerChip ownership={own} />{involved.ids.length > 0 && <PersonAvatars {...avatarProps} />}</p>}

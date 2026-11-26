@@ -1,30 +1,29 @@
 import { cn, formatCurrency } from '@/lib/utils'
-import { Clock, Circle, CheckCircle } from 'lucide-react'
+import { Clock } from 'lucide-react'
 
-// Tri-state payment check: empty (unpaid) → green (paid & settled by whoever's
-// responsible) → yellow (I fronted it — awaiting reimbursement) → empty.
-// Items with nobody else involved skip yellow (plain paid/unpaid toggle).
-export function TriCheck({ state, onCycle, hasOthers, className, titles = {} }) {
-  const title = titles[state] || (
-    state === 'empty'
-      ? (hasOthers ? 'Unpaid — tap once everyone has paid up' : 'Unpaid — tap to mark paid')
-      : state === 'green'
-      ? (hasOthers ? 'Paid & settled — tap if you fronted it and are owed back' : 'Paid — tap to mark unpaid')
-      : 'You fronted it — awaiting reimbursement · tap to mark unpaid'
-  )
+// Status labels/colors for a money item's payment state:
+//   unpaid   — nothing recorded yet
+//   paid     — settled (paid, and — if split — everyone's share is cleared)
+//   covered  — I fronted/paid it myself; others' shares are still owed back
+const STATUS_META = {
+  unpaid: { label: 'UNPAID', className: 'text-muted-foreground' },
+  paid: { label: 'PAID', className: 'text-green-600 dark:text-green-400' },
+  covered: { label: 'COVERED', className: 'text-amber-600 dark:text-amber-400' },
+}
+
+// Payment status dropdown. `options` lists which of unpaid/paid/covered apply
+// to this item (e.g. a solo item with nobody else involved has no "covered").
+export function StatusSelect({ value, options, onChange, className, title }) {
   return (
-    <button
-      type="button"
-      onClick={onCycle}
+    <select
+      value={value}
       title={title}
-      className={cn('transition-colors',
-        state === 'green' ? 'text-green-500 hover:text-amber-500'
-          : state === 'yellow' ? 'text-amber-500 hover:text-red-400'
-          : 'text-muted-foreground hover:text-primary',
-        className)}
+      onChange={(e) => onChange(e.target.value)}
+      className={cn('text-[11px] font-semibold rounded-md border border-border bg-background px-1.5 py-1 shrink-0 cursor-pointer focus:outline-none focus:ring-1 focus:ring-primary',
+        STATUS_META[value]?.className, className)}
     >
-      {state === 'empty' ? <Circle className="w-5 h-5" /> : <CheckCircle className="w-5 h-5" />}
-    </button>
+      {options.map(opt => <option key={opt} value={opt}>{STATUS_META[opt].label}</option>)}
+    </select>
   )
 }
 

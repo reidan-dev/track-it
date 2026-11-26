@@ -22,7 +22,7 @@ import { PersonAvatars } from '@/components/shared/PersonAvatars'
 import { PersonSelect } from '@/components/shared/PersonSelect'
 import { involvedPeople } from '@/lib/involved'
 import { ownershipOf, awaitingAmount } from '@/lib/ownership'
-import { OwnershipStripe, OwnerChip, AwaitingChip, TriCheck } from '@/components/shared/OwnershipBadges'
+import { OwnershipStripe, OwnerChip, AwaitingChip, StatusSelect } from '@/components/shared/OwnershipBadges'
 import { settledPersonIds } from '@/lib/settlement'
 import { useDeductions, deductionsFor, remainingAmount } from '@/lib/deductions'
 import { DeductionsPanel } from '@/components/shared/DeductionsPanel'
@@ -98,30 +98,30 @@ export default function Installments() {
 
   const sortPaidLast = (rows) => [...rows].sort((a, b) => Number(isPaid(a.inst, a.period)) - Number(isPaid(b.inst, b.period)))
 
-  // Tri-state pay check (see Bills): empty → green → yellow → empty.
+  // Payment status dropdown (see Bills): UNPAID / PAID (settled) / COVERED
+  // (paid by me, others' shares still owed back). Selecting a target state
+  // directly computes the diff from wherever the item currently is.
   const othersOf = (inst) => (inst.participants || []).filter(p => p !== ME_ID)
   const unsettledOthers = (inst, period) => {
     const done = settledPersonIds(inst, M, Y, period)
     return othersOf(inst).filter(pid => !done.has(pid))
   }
-  const instState = (inst, paidFlag, period) =>
-    !paidFlag ? 'empty' : (unsettledOthers(inst, period).length ? 'yellow' : 'green')
-  const cycleInst = (inst, paidFlag, period) => {
-    const state = instState(inst, paidFlag, period)
-    if (state === 'empty') {
-      payMutation.mutate({ id: inst.id, period })
+  const instStatus = (inst, period) =>
+    !isPaid(inst, period) ? 'unpaid' : (unsettledOthers(inst, period).length ? 'covered' : 'paid')
+  const setInstStatus = (inst, period, target) => {
+    const wasPaid = isPaid(inst, period)
+    if (target === 'unpaid') {
+      if (wasPaid) unpayMutation.mutate({ id: inst.id, period })
+      return
+    }
+    if (!wasPaid) payMutation.mutate({ id: inst.id, period })
+    if (target === 'paid') {
       unsettledOthers(inst, period).forEach(pid =>
         settleMutation.mutate({ id: inst.id, personId: pid, period, settled: false }))
-    } else if (state === 'green') {
-      if (othersOf(inst).length) {
-        const done = settledPersonIds(inst, M, Y, period)
-        othersOf(inst).filter(pid => done.has(pid)).forEach(pid =>
-          settleMutation.mutate({ id: inst.id, personId: pid, period, settled: true }))
-      } else {
-        unpayMutation.mutate({ id: inst.id, period })
-      }
     } else {
-      unpayMutation.mutate({ id: inst.id, period })
+      const done = settledPersonIds(inst, M, Y, period)
+      othersOf(inst).filter(pid => done.has(pid)).forEach(pid =>
+        settleMutation.mutate({ id: inst.id, personId: pid, period, settled: true }))
     }
   }
 
@@ -295,11 +295,11 @@ export default function Installments() {
             {completed ? (
               <CheckCircle className="w-5 h-5 text-green-500 shrink-0" />
             ) : (
-              <TriCheck
+              <StatusSelect
                 className="shrink-0"
-                state={instState(inst, paid, period)}
-                hasOthers={othersOf(inst).length > 0}
-                onCycle={() => cycleInst(inst, paid, period)}
+                value={instStatus(inst, period)}
+                options={othersOf(inst).length > 0 ? ['unpaid', 'paid', 'covered'] : ['unpaid', 'paid']}
+                onChange={(target) => setInstStatus(inst, period, target)}
               />
             )}
 

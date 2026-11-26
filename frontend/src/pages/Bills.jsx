@@ -20,7 +20,7 @@ import { SkeletonList } from '@/components/shared/Loading'
 import { PersonAvatars } from '@/components/shared/PersonAvatars'
 import { involvedPeople } from '@/lib/involved'
 import { ownershipOf, awaitingAmount } from '@/lib/ownership'
-import { OwnershipStripe, OwnerChip, AwaitingChip, TriCheck } from '@/components/shared/OwnershipBadges'
+import { OwnershipStripe, OwnerChip, AwaitingChip, StatusSelect } from '@/components/shared/OwnershipBadges'
 import { settledPersonIds } from '@/lib/settlement'
 import { useDeductions, deductionsFor, remainingAmount } from '@/lib/deductions'
 import { DeductionsPanel } from '@/components/shared/DeductionsPanel'
@@ -107,31 +107,28 @@ export default function Bills() {
 
   // Toggle a participant's share on a monthly bill; auto-pay/unpay the bill once
   // everyone has (or no longer has) settled. Biweekly bills keep manual control.
-  // Tri-state pay check: empty → green (paid & everyone settled) → yellow
-  // (paid by me, shares owed back) → empty. period is null for monthly bills.
+  // Payment status dropdown: UNPAID / PAID (everyone settled) / COVERED (paid
+  // by me, shares owed back). period is null for monthly bills.
   const othersOf = (bill) => (bill.participants || []).filter(p => p !== ME_ID)
   const unsettledOthers = (bill, period) => {
     const done = settledPersonIds(bill, MONTH, YEAR, period)
     return othersOf(bill).filter(pid => !done.has(pid))
   }
-  const billState = (bill, paidFlag, period) =>
-    !paidFlag ? 'empty' : (unsettledOthers(bill, period).length ? 'yellow' : 'green')
-  const cycleBill = (bill, paidFlag, period) => {
-    const state = billState(bill, paidFlag, period)
-    if (state === 'empty') {
-      payMutation.mutate({ id: bill.id, period })
+  const billStatus = (bill, paidFlag, period) =>
+    !paidFlag ? 'unpaid' : (unsettledOthers(bill, period).length ? 'covered' : 'paid')
+  const setBillStatus = (bill, paidFlag, period, target) => {
+    if (target === 'unpaid') {
+      if (paidFlag) unpayMutation.mutate({ id: bill.id, period })
+      return
+    }
+    if (!paidFlag) payMutation.mutate({ id: bill.id, period })
+    if (target === 'paid') {
       unsettledOthers(bill, period).forEach(pid =>
         settleMutation.mutate({ id: bill.id, personId: pid, period, settled: false }))
-    } else if (state === 'green') {
-      if (othersOf(bill).length) {
-        const done = settledPersonIds(bill, MONTH, YEAR, period)
-        othersOf(bill).filter(pid => done.has(pid)).forEach(pid =>
-          settleMutation.mutate({ id: bill.id, personId: pid, period, settled: true }))
-      } else {
-        unpayMutation.mutate({ id: bill.id, period })
-      }
     } else {
-      unpayMutation.mutate({ id: bill.id, period })
+      const done = settledPersonIds(bill, MONTH, YEAR, period)
+      othersOf(bill).filter(pid => done.has(pid)).forEach(pid =>
+        settleMutation.mutate({ id: bill.id, personId: pid, period, settled: true }))
     }
   }
 
@@ -224,19 +221,20 @@ export default function Bills() {
                 const pPaid = (bill.payments || []).some(x => x.period === per && x.month === MONTH && x.year === YEAR)
                 return (
                   <div key={per} className="flex flex-col items-center gap-0.5">
-                    <TriCheck state={billState(bill, pPaid, per)} hasOthers={othersOf(bill).length > 0}
-                      onCycle={() => cycleBill(bill, pPaid, per)} />
+                    <StatusSelect value={billStatus(bill, pPaid, per)}
+                      options={othersOf(bill).length > 0 ? ['unpaid', 'paid', 'covered'] : ['unpaid', 'paid']}
+                      onChange={(target) => setBillStatus(bill, pPaid, per, target)} />
                     <span className="text-[10px] text-muted-foreground">{per === 1 ? '1–15' : '16+'}</span>
                   </div>
                 )
               })}
             </div>
           ) : (
-            <TriCheck
+            <StatusSelect
               className="shrink-0"
-              state={billState(bill, paid, null)}
-              hasOthers={othersOf(bill).length > 0}
-              onCycle={() => cycleBill(bill, paid, null)}
+              value={billStatus(bill, paid, null)}
+              options={othersOf(bill).length > 0 ? ['unpaid', 'paid', 'covered'] : ['unpaid', 'paid']}
+              onChange={(target) => setBillStatus(bill, paid, null, target)}
             />
           )}
 
