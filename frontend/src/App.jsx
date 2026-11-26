@@ -1,10 +1,11 @@
-import { lazy, Suspense, useEffect } from 'react'
+import { Suspense, useEffect } from 'react'
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import { useAuth } from '@/hooks/useAuth'
 import { PeriodProvider } from '@/contexts/PeriodContext'
 import { getSettings } from '@/api/settings'
 import { setGlobalCurrency } from '@/lib/utils'
+import { lazyWithRetry } from '@/lib/lazyWithRetry'
 import Layout from '@/components/layout/Layout'
 import { InstallPrompt } from '@/components/shared/InstallPrompt'
 import { LockGate } from '@/components/shared/LockGate'
@@ -12,19 +13,21 @@ import { LoadingState } from '@/components/shared/Loading'
 
 // Lazy-loaded so each page's own dependencies (recharts, emoji-mart,
 // react-colorful, ...) only ship to whoever actually opens that page,
-// instead of every page's code landing in one bundle.
-const Login = lazy(() => import('@/pages/Login'))
-const Dashboard = lazy(() => import('@/pages/Dashboard'))
-const Summary = lazy(() => import('@/pages/Summary'))
-const Expenses = lazy(() => import('@/pages/Expenses'))
-const Bills = lazy(() => import('@/pages/Bills'))
-const Installments = lazy(() => import('@/pages/Installments'))
-const Loans = lazy(() => import('@/pages/Loans'))
-const Income = lazy(() => import('@/pages/Income'))
-const CalendarPage = lazy(() => import('@/pages/Calendar'))
-const Settings = lazy(() => import('@/pages/Settings'))
-const SharedTracker = lazy(() => import('@/pages/SharedTracker'))
-const PublicSharedTracker = lazy(() => import('@/pages/PublicSharedTracker'))
+// instead of every page's code landing in one bundle. lazyWithRetry recovers
+// from a stale chunk reference (a deploy rolled out while this tab was open)
+// by reloading once instead of leaving a blank Suspense boundary.
+const Login = lazyWithRetry(() => import('@/pages/Login'))
+const Dashboard = lazyWithRetry(() => import('@/pages/Dashboard'))
+const Summary = lazyWithRetry(() => import('@/pages/Summary'))
+const Expenses = lazyWithRetry(() => import('@/pages/Expenses'))
+const Bills = lazyWithRetry(() => import('@/pages/Bills'))
+const Installments = lazyWithRetry(() => import('@/pages/Installments'))
+const Loans = lazyWithRetry(() => import('@/pages/Loans'))
+const Income = lazyWithRetry(() => import('@/pages/Income'))
+const CalendarPage = lazyWithRetry(() => import('@/pages/Calendar'))
+const Settings = lazyWithRetry(() => import('@/pages/Settings'))
+const SharedTracker = lazyWithRetry(() => import('@/pages/SharedTracker'))
+const PublicSharedTracker = lazyWithRetry(() => import('@/pages/PublicSharedTracker'))
 
 function ProtectedRoute({ children }) {
   const { isAuthenticated } = useAuth()
