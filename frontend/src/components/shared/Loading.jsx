@@ -1,6 +1,6 @@
 import { Loader2 } from 'lucide-react'
 
-// Inline centered spinner — use for whole-page or section loads.
+// Inline centered spinner — use for compact/section loads.
 export function LoadingState({ text = 'Loading…', className = '' }) {
   return (
     <div className={`flex items-center justify-center gap-2 py-8 text-sm text-muted-foreground ${className}`}>
@@ -12,7 +12,30 @@ export function LoadingState({ text = 'Loading…', className = '' }) {
 
 // A single shimmering placeholder bar.
 export function Skeleton({ className = '' }) {
-  return <div className={`animate-pulse rounded bg-muted ${className}`} />
+  return <div className={`animate-pulse rounded-md bg-muted ${className}`} />
+}
+
+// Smooth page skeleton shown inside <Layout> while a lazy page chunk loads.
+export function PageSkeleton() {
+  return (
+    <div className="space-y-6 animate-fade-in">
+      <div className="space-y-2">
+        <Skeleton className="h-7 w-40" />
+        <Skeleton className="h-4 w-56" />
+      </div>
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+        {[0, 1, 2, 3].map((i) => (
+          <div key={i} className="rounded-xl border border-border/60 bg-card p-4 space-y-3">
+            <Skeleton className="h-4 w-20" />
+            <Skeleton className="h-6 w-28" />
+          </div>
+        ))}
+      </div>
+      <div className="rounded-xl border border-border/60 bg-card p-4">
+        <SkeletonList rows={4} />
+      </div>
+    </div>
+  )
 }
 
 // Placeholder rows that mimic a list while data is loading.

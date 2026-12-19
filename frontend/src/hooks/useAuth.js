@@ -1,5 +1,6 @@
 import { create } from 'zustand'
 import { login as apiLogin, logout as apiLogout } from '@/api/auth'
+import { queryClient } from '@/lib/queryClient'
 
 export const useAuth = create((set) => ({
   isAuthenticated: !!localStorage.getItem('access_token'),
@@ -13,7 +14,8 @@ export const useAuth = create((set) => ({
     try { await apiLogout() } catch {}
     localStorage.removeItem('access_token')
     localStorage.removeItem('refresh_token')
-    localStorage.removeItem('trackit-query-cache')  // drop persisted data cache
+    localStorage.removeItem('trackit-query-cache')
+    queryClient.clear()
     set({ isAuthenticated: false })
   },
 }))

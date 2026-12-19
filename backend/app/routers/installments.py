@@ -1,5 +1,5 @@
 from fastapi import APIRouter, Depends, HTTPException
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, selectinload
 from typing import Optional
 from app.database import get_db
 from app.auth import get_current_user
@@ -7,6 +7,7 @@ from app.models.user import User
 from app.models.installment import Installment, InstallmentPayment, InstallmentParticipantSettlement
 from app.models.deduction import Deduction
 from app.models.saved_mark import SavedMark
+from app.models.shared_tracker import SharedTrackerRow, SharedTrackerEntry
 from app.schemas.installment import InstallmentCreate, InstallmentUpdate, InstallmentOut
 
 router = APIRouter(prefix="/installments", tags=["installments"])
@@ -17,7 +18,12 @@ def list_installments(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    return db.query(Installment).filter(Installment.user_id == current_user.id).all()
+    return (
+        db.query(Installment)
+        .options(selectinload(Installment.payments), selectinload(Installment.settlements))
+        .filter(Installment.user_id == current_user.id)
+        .all()
+    )
 
 
 @router.post("", response_model=InstallmentOut, status_code=201)
@@ -61,6 +67,17 @@ def delete_installment(
         raise HTTPException(status_code=404, detail="Installment not found")
     db.query(Deduction).filter(Deduction.item_type == "installment", Deduction.item_id == inst_id).delete()
     db.query(SavedMark).filter(SavedMark.item_type == "installment", SavedMark.item_id == inst_id).delete()
+    db.query(SharedTrackerRow).filter(
+        SharedTrackerRow.user_id == current_user.id,
+        SharedTrackerRow.row_type == "installment",
+        SharedTrackerRow.linked_master_id == inst_id,
+    ).update({"linked_master_id": None})
+    payment_ids = [p.id for p in inst.payments]
+    if payment_ids:
+        db.query(SharedTrackerEntry).filter(
+            SharedTrackerEntry.linked_record_type == "installment_payment",
+            SharedTrackerEntry.linked_record_id.in_(payment_ids),
+        ).update({"linked_record_type": None, "linked_record_id": None}, synchronize_session=False)
     db.delete(inst)
     db.commit()
 
@@ -84,6 +101,8 @@ def unpay_installment(
     )
     if period is not None:
         q = q.filter(InstallmentPayment.period == period)
+    else:
+        q = q.filter(InstallmentPayment.period.is_(None))
     payment = q.first()
     if not payment:
         raise HTTPException(status_code=404, detail="Payment not found")
@@ -115,11 +134,22 @@ def pay_installment(
     )
     if period is not None:
         q = q.filter(InstallmentPayment.period == period)
+    else:
+        q = q.filter(InstallmentPayment.period.is_(None))
     if q.first():
         raise HTTPException(status_code=400, detail="Already paid for this period")
+    sm_q = db.query(SavedMark).filter(
+        SavedMark.user_id == current_user.id,
+        SavedMark.item_type == "installment",
+        SavedMark.item_id == inst_id,
+        SavedMark.month == month,
+        SavedMark.year == year,
+    )
+    sm_q = sm_q.filter(SavedMark.period == period) if period is not None else sm_q.filter(SavedMark.period.is_(None))
+    sm_q.delete(synchronize_session=False)
     payment = InstallmentPayment(installment_id=inst_id, month=month, year=year, period=period)
     db.add(payment)
-    inst.terms_paid += 1
+    inst.terms_paid = (inst.terms_paid or 0) + 1
     if inst.terms_paid >= inst.total_terms:
         inst.status = "completed"
     db.commit()

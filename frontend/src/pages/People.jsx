@@ -11,8 +11,7 @@ import { formatCurrency, RELATIONSHIP_TYPES } from '@/lib/utils'
 import { cn } from '@/lib/utils'
 import { Plus, Trash2, ChevronRight, Smile, Pencil } from 'lucide-react'
 import { SkeletonList } from '@/components/shared/Loading'
-import Picker from '@emoji-mart/react'
-import data from '@emoji-mart/data'
+import { LazyEmojiPicker } from '@/components/shared/LazyEmojiPicker'
 import { HexColorPicker, HexColorInput } from 'react-colorful'
 
 function Avatar({ person, size = 'md' }) {
@@ -61,9 +60,8 @@ function EmojiPickerPopover({ value, onChange }) {
         </button>
       )}
       {open && (
-        <div className="absolute z-50 top-full mt-1 left-0">
-          <Picker
-            data={data}
+        <div className="mt-2">
+          <LazyEmojiPicker
             onEmojiSelect={(e) => { onChange(e.native); setOpen(false) }}
             theme="auto"
             previewPosition="none"
@@ -96,17 +94,14 @@ function ColorPickerPopover({ value, onChange }) {
         <span className="text-muted-foreground font-mono text-xs">{value}</span>
       </button>
       {open && (
-        <div className="absolute z-50 top-full mt-1 left-0 bg-card border border-border rounded-lg shadow-lg p-3 space-y-2">
+        <div className="mt-2 bg-card border border-border rounded-lg shadow-md p-3 space-y-2 inline-block">
           <HexColorPicker color={value} onChange={onChange} style={{ width: '200px' }} />
-          <div className="flex items-center gap-2">
-            <span className="text-xs text-muted-foreground">#</span>
-            <HexColorInput
-              color={value}
-              onChange={onChange}
-              prefixed
-              className="flex h-8 w-full rounded-md border border-input bg-background px-2 text-sm font-mono focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
-            />
-          </div>
+          <HexColorInput
+            color={value}
+            onChange={onChange}
+            prefixed
+            className="flex h-8 w-full rounded-md border border-input bg-background px-2 text-sm font-mono focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+          />
         </div>
       )}
     </div>
@@ -135,12 +130,18 @@ export default function People({ embedded = false }) {
 
   const addMutation = useMutation({
     mutationFn: createPerson,
-    onSuccess: () => { qc.invalidateQueries({ queryKey: ['people'] }); setShowAdd(false); setForm(EMPTY_FORM) },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['people'] })
+      qc.invalidateQueries({ queryKey: ['dashboard'] })
+      setShowAdd(false)
+      setForm(EMPTY_FORM)
+    },
   })
   const editMutation = useMutation({
     mutationFn: ({ id, data }) => updatePerson(id, data),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['people'] })
+      qc.invalidateQueries({ queryKey: ['dashboard'] })
       qc.invalidateQueries({ queryKey: ['person-summary', editingId] })
       setEditingId(null)
       setForm(EMPTY_FORM)
@@ -148,7 +149,14 @@ export default function People({ embedded = false }) {
   })
   const delMutation = useMutation({
     mutationFn: deletePerson,
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['people'] }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['people'] })
+      qc.invalidateQueries({ queryKey: ['dashboard'] })
+      qc.invalidateQueries({ queryKey: ['bills'] })
+      qc.invalidateQueries({ queryKey: ['expenses'] })
+      qc.invalidateQueries({ queryKey: ['installments'] })
+      qc.invalidateQueries({ queryKey: ['income'] })
+    },
   })
 
   const openEdit = (e, person) => {

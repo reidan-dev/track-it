@@ -25,6 +25,7 @@ class User(Base):
     incomes = relationship("Income", back_populates="user", cascade="all, delete-orphan")
     people = relationship("Person", back_populates="user", cascade="all, delete-orphan")
     payment_methods = relationship("PaymentMethod", back_populates="user", cascade="all, delete-orphan")
+    expense_templates = relationship("ExpenseTemplate", back_populates="user", cascade="all, delete-orphan")
 
 
 class UserSettings(Base):

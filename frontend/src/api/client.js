@@ -5,11 +5,17 @@ const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:8000'
 const api = axios.create({
   baseURL: API_URL,
   withCredentials: true,
+  timeout: 15000,
 })
 
+const isPublicUrl = (url = '') => url.startsWith('/public/')
+const isAuthUrl = (url = '') => url.startsWith('/auth/login') || url.startsWith('/auth/refresh')
+
 api.interceptors.request.use((config) => {
-  const token = localStorage.getItem('access_token')
-  if (token) config.headers.Authorization = `Bearer ${token}`
+  if (!isPublicUrl(config.url)) {
+    const token = localStorage.getItem('access_token')
+    if (token) config.headers.Authorization = `Bearer ${token}`
+  }
   return config
 })
 
@@ -22,7 +28,7 @@ function doRefresh() {
       .post(
         `${API_URL}/auth/refresh`,
         { refresh_token: localStorage.getItem('refresh_token') },
-        { withCredentials: true }
+        { withCredentials: true, timeout: 15000 }
       )
       .then(({ data }) => {
         localStorage.setItem('access_token', data.access_token)
@@ -37,17 +43,22 @@ function doRefresh() {
 api.interceptors.response.use(
   (res) => res,
   async (err) => {
-    if (err.response?.status === 401 && !err.config._retry) {
+    const url = err.config?.url || ''
+    if (
+      err.response?.status === 401 &&
+      !err.config?._retry &&
+      !isAuthUrl(url) &&
+      !isPublicUrl(url)
+    ) {
       err.config._retry = true
       try {
         const token = await doRefresh()
         err.config.headers.Authorization = `Bearer ${token}`
         return api(err.config)
       } catch {
-        // The refresh token itself is invalid/expired — the only path to logout
-        // besides the user tapping Logout.
         localStorage.removeItem('access_token')
         localStorage.removeItem('refresh_token')
+        localStorage.removeItem('trackit-query-cache')
         window.location.href = '/login'
       }
     }

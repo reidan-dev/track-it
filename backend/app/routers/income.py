@@ -1,6 +1,6 @@
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import or_
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, selectinload
 from typing import Optional
 from app.database import get_db
 from app.auth import get_current_user
@@ -20,7 +20,11 @@ def list_income(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    q = db.query(Income).filter(Income.user_id == current_user.id)
+    q = (
+        db.query(Income)
+        .options(selectinload(Income.receipts), selectinload(Income.settlements))
+        .filter(Income.user_id == current_user.id)
+    )
     if month and year:
         # One-off entries logged for this month, plus every recurring
         # template (regardless of month/year) so the page can show its
@@ -84,6 +88,10 @@ def delete_income(
     if not income:
         raise HTTPException(status_code=404, detail="Income entry not found")
     db.query(Deduction).filter(Deduction.item_type == "income", Deduction.item_id == income_id).delete()
+    db.query(SharedTrackerEntry).filter(
+        SharedTrackerEntry.linked_record_type == "income",
+        SharedTrackerEntry.linked_record_id == income_id,
+    ).update({"linked_record_type": None, "linked_record_id": None}, synchronize_session=False)
     db.delete(income)
     db.commit()
 

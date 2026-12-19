@@ -54,7 +54,7 @@ export function InstallPrompt() {
   if (!show) return null
 
   return (
-    <div className="md:hidden fixed inset-x-0 bottom-[calc(4rem+env(safe-area-inset-bottom))] z-[45] p-3">
+    <div className="md:hidden fixed inset-x-0 bottom-[calc(5.75rem+env(safe-area-inset-bottom))] z-[45] px-3">
       <div className="rounded-xl border border-border bg-card shadow-lg p-3 flex items-center gap-3">
         <div className="w-10 h-10 rounded-lg bg-primary/10 text-primary flex items-center justify-center shrink-0">
           <Download className="w-5 h-5" />

@@ -6,6 +6,9 @@ export const getDashboardSummary = (month, year) =>
 export const getDashboardTrends = (months = 6) =>
   api.get('/dashboard/trends', { params: { months } })
 
+export const getPayoffTimeline = (horizon = 24) =>
+  api.get('/dashboard/payoff-timeline', { params: { horizon } })
+
 export const getCalendarEvents = (month, year) =>
   api.get('/calendar/events', { params: { month, year } })
 

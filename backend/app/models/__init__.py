@@ -10,6 +10,7 @@ from app.models.telegram import TelegramConversation
 from app.models.deduction import Deduction
 from app.models.saved_mark import SavedMark
 from app.models.shared_tracker import SharedTrackerRow, SharedTrackerEntry
+from app.models.expense_template import ExpenseTemplate
 
 __all__ = [
     "User", "UserSettings",
@@ -24,4 +25,5 @@ __all__ = [
     "Deduction",
     "SavedMark",
     "SharedTrackerRow", "SharedTrackerEntry",
+    "ExpenseTemplate",
 ]

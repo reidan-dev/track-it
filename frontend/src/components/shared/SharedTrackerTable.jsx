@@ -55,7 +55,13 @@ function Row({ row, isEditor, people, onLabelChange, onDelete, onAllowedHoldersC
             type="number" inputMode="decimal" step="0.01" placeholder="Amount"
             value={amount}
             onChange={e => setAmount(e.target.value)}
-            onBlur={() => onEntryChange({ amount: amount === '' ? null : parseFloat(amount) })}
+            onBlur={() => {
+              const next = amount === '' ? null : parseFloat(amount)
+              const prev = row.entry.amount == null ? null : parseFloat(row.entry.amount)
+              if (next !== prev && !(Number.isNaN(next) && prev == null)) {
+                onEntryChange({ amount: Number.isNaN(next) ? null : next })
+              }
+            }}
             className="h-8 text-sm flex-1"
           />
           <button onClick={() => onEntryChange({ state: paid ? 'unpaid' : 'paid' })} className="shrink-0">
@@ -66,12 +72,12 @@ function Row({ row, isEditor, people, onLabelChange, onDelete, onAllowedHoldersC
         </div>
 
         {isEditor && (
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <Select
               value={row.row_type ?? ''}
               disabled={typeLocked}
               onChange={e => onRowChange({ row_type: e.target.value || null })}
-              className="h-8 text-xs flex-1"
+              className="h-8 text-xs flex-1 min-w-[130px]"
             >
               <option value="">Type — none —</option>
               <option value="bill">Bill</option>
@@ -81,20 +87,26 @@ function Row({ row, isEditor, people, onLabelChange, onDelete, onAllowedHoldersC
             </Select>
             {row.row_type === 'bill' && (
               <Input
-                type="number" inputMode="numeric" placeholder="Due day"
+                type="number" inputMode="numeric" min="1" max="31" placeholder="Due day"
                 value={dueDay}
                 onChange={e => setDueDay(e.target.value)}
-                onBlur={() => onRowChange({ due_day: dueDay === '' ? null : parseInt(dueDay) })}
+                onBlur={() => {
+                  const next = dueDay === '' ? null : parseInt(dueDay)
+                  if (next !== (row.due_day ?? null)) onRowChange({ due_day: Number.isNaN(next) ? null : next })
+                }}
                 className="h-8 text-xs w-24"
               />
             )}
             {row.row_type === 'installment' && (
               <Input
-                type="number" inputMode="numeric" placeholder="Number of terms"
+                type="number" inputMode="numeric" min="1" placeholder="Terms"
                 value={totalTerms}
                 onChange={e => setTotalTerms(e.target.value)}
-                onBlur={() => onRowChange({ total_terms: totalTerms === '' ? null : parseInt(totalTerms) })}
-                className="h-8 text-xs w-28"
+                onBlur={() => {
+                  const next = totalTerms === '' ? null : parseInt(totalTerms)
+                  if (next !== (row.total_terms ?? null)) onRowChange({ total_terms: Number.isNaN(next) ? null : next })
+                }}
+                className="h-8 text-xs w-24"
               />
             )}
             {row.row_type && (
@@ -104,8 +116,8 @@ function Row({ row, isEditor, people, onLabelChange, onDelete, onAllowedHoldersC
                 className="h-8 text-xs w-32"
               >
                 <option value="">Whole month</option>
-                <option value="1">1st-15</option>
-                <option value="2">16th-End</option>
+                <option value="1">1st–15th</option>
+                <option value="2">16th–End</option>
               </Select>
             )}
           </div>
@@ -144,7 +156,7 @@ function Row({ row, isEditor, people, onLabelChange, onDelete, onAllowedHoldersC
                   </button>
                 )
               })}
-              {people.length === 0 && <p className="text-xs text-muted-foreground">Add people in the People page first.</p>}
+              {people.length === 0 && <p className="text-xs text-muted-foreground">Add people under Settings → People first.</p>}
             </div>
           </div>
         )}
@@ -161,7 +173,10 @@ function Row({ row, isEditor, people, onLabelChange, onDelete, onAllowedHoldersC
         <Textarea
           placeholder="Notes" rows={1} value={notes}
           onChange={e => setNotes(e.target.value)}
-          onBlur={() => onEntryChange({ notes: notes.trim() === '' ? null : notes.trim() })}
+          onBlur={() => {
+            const next = notes.trim() === '' ? null : notes.trim()
+            if (next !== (row.entry.notes ?? null)) onEntryChange({ notes: next })
+          }}
           className="text-xs min-h-0 h-8 py-1.5"
         />
       </CardContent>

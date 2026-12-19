@@ -55,8 +55,8 @@ export function SwipeableRow({ actions = [], children, className }) {
       <div
         {...bind()}
         onClick={() => { if (open.current) close() }}
-        style={{ transform: `translateX(${x}px)`, touchAction: 'pan-y' }}
-        className="relative bg-card will-change-transform"
+        style={{ transform: x !== 0 ? `translateX(${x}px)` : undefined, touchAction: 'pan-y' }}
+        className="relative bg-card transition-transform duration-150"
       >
         {children}
       </div>

@@ -1,48 +1,60 @@
 import { useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { Navigate, useNavigate } from 'react-router-dom'
 import { useAuth } from '@/hooks/useAuth'
 import { Input, Label } from '@/components/shared/Input'
 import { Button } from '@/components/shared/Button'
 
 export default function Login() {
-  const { login } = useAuth()
+  const { isAuthenticated, login } = useAuth()
   const navigate = useNavigate()
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(false)
 
+  if (isAuthenticated) return <Navigate to="/dashboard" replace />
+
   const handleSubmit = async (e) => {
     e.preventDefault()
     setError('')
     setLoading(true)
     try {
-      await login(email, password)
-      navigate('/dashboard')
-    } catch {
-      setError('Invalid email or password.')
+      await login(email.trim(), password)
+      navigate('/dashboard', { replace: true })
+    } catch (err) {
+      const status = err?.response?.status
+      if (status === 401 || status === 400) {
+        setError('Invalid email or password.')
+      } else if (!err?.response) {
+        setError('Cannot reach the server. Check your connection and try again.')
+      } else {
+        setError('Something went wrong signing in. Please try again.')
+      }
     } finally {
       setLoading(false)
     }
   }
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-background relative overflow-hidden px-4">
-      {/* soft accent glow behind the card */}
-      <div aria-hidden className="absolute w-[480px] h-[480px] rounded-full opacity-20 blur-3xl pointer-events-none"
-        style={{ background: 'radial-gradient(circle, hsl(var(--primary)) 0%, transparent 65%)' }} />
+    <div className="min-h-screen-safe flex items-center justify-center bg-background relative overflow-hidden px-4">
+      <div
+        aria-hidden
+        className="absolute w-[480px] h-[480px] rounded-full opacity-20 blur-3xl pointer-events-none"
+        style={{ background: 'radial-gradient(circle, hsl(var(--primary)) 0%, transparent 65%)' }}
+      />
       <div className="w-full max-w-sm relative">
         <div className="text-center mb-8">
           <img src="/favicon.svg" alt="" className="w-14 h-14 mx-auto mb-3 rounded-2xl shadow-lg shadow-primary/25" />
-          <h1 className="text-3xl font-bold text-primary">track.it</h1>
+          <h1 className="text-3xl font-bold tracking-tight text-primary">track.it</h1>
           <p className="text-muted-foreground mt-1 text-sm">Personal Finance Tracker</p>
         </div>
-        <form onSubmit={handleSubmit} className="bg-card border border-border rounded-lg p-6 space-y-4 shadow-sm">
+        <form onSubmit={handleSubmit} className="bg-card border border-border/70 rounded-2xl p-6 space-y-4 shadow-md shadow-black/[0.04] dark:shadow-black/30">
           <div className="space-y-1.5">
             <Label htmlFor="email">Email</Label>
             <Input
               id="email"
               type="email"
+              autoComplete="email"
               placeholder="you@example.com"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
@@ -54,14 +66,19 @@ export default function Login() {
             <Input
               id="password"
               type="password"
+              autoComplete="current-password"
               placeholder="••••••••"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               required
             />
           </div>
-          {error && <p className="text-sm text-destructive">{error}</p>}
-          <Button type="submit" className="w-full" disabled={loading}>
+          {error && (
+            <p role="alert" className="text-sm text-destructive bg-destructive/10 border border-destructive/20 rounded-lg px-3 py-2">
+              {error}
+            </p>
+          )}
+          <Button type="submit" className="w-full h-10" disabled={loading}>
             {loading ? 'Signing in…' : 'Sign in'}
           </Button>
         </form>

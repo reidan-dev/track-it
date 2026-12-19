@@ -1,5 +1,5 @@
 from fastapi import APIRouter, Depends, HTTPException
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, selectinload
 from typing import Optional
 from app.database import get_db
 from app.auth import get_current_user
@@ -7,6 +7,7 @@ from app.models.user import User
 from app.models.bill import Bill, BillPayment, BillParticipantSettlement
 from app.models.deduction import Deduction
 from app.models.saved_mark import SavedMark
+from app.models.shared_tracker import SharedTrackerRow, SharedTrackerEntry
 from app.schemas.bill import BillCreate, BillUpdate, BillOut
 
 router = APIRouter(prefix="/bills", tags=["bills"])
@@ -17,7 +18,12 @@ def list_bills(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    return db.query(Bill).filter(Bill.user_id == current_user.id).all()
+    return (
+        db.query(Bill)
+        .options(selectinload(Bill.payments), selectinload(Bill.settlements))
+        .filter(Bill.user_id == current_user.id)
+        .all()
+    )
 
 
 @router.post("", response_model=BillOut, status_code=201)
@@ -61,6 +67,17 @@ def delete_bill(
         raise HTTPException(status_code=404, detail="Bill not found")
     db.query(Deduction).filter(Deduction.item_type == "bill", Deduction.item_id == bill_id).delete()
     db.query(SavedMark).filter(SavedMark.item_type == "bill", SavedMark.item_id == bill_id).delete()
+    db.query(SharedTrackerRow).filter(
+        SharedTrackerRow.user_id == current_user.id,
+        SharedTrackerRow.row_type == "bill",
+        SharedTrackerRow.linked_master_id == bill_id,
+    ).update({"linked_master_id": None})
+    payment_ids = [p.id for p in bill.payments]
+    if payment_ids:
+        db.query(SharedTrackerEntry).filter(
+            SharedTrackerEntry.linked_record_type == "bill_payment",
+            SharedTrackerEntry.linked_record_id.in_(payment_ids),
+        ).update({"linked_record_type": None, "linked_record_id": None}, synchronize_session=False)
     db.delete(bill)
     db.commit()
 
@@ -84,6 +101,8 @@ def unpay_bill(
     )
     if period is not None:
         q = q.filter(BillPayment.period == period)
+    else:
+        q = q.filter(BillPayment.period.is_(None))
     payment = q.first()
     if not payment:
         raise HTTPException(status_code=404, detail="Payment not found")
@@ -113,7 +132,19 @@ def pay_bill(
     )
     if period is not None:
         q = q.filter(BillPayment.period == period)
+    else:
+        q = q.filter(BillPayment.period.is_(None))
     existing = q.first()
+    # Clear any SavedMark when paying so unpaying later doesn't silently flip back to saved
+    sm_q = db.query(SavedMark).filter(
+        SavedMark.user_id == current_user.id,
+        SavedMark.item_type == "bill",
+        SavedMark.item_id == bill_id,
+        SavedMark.month == month,
+        SavedMark.year == year,
+    )
+    sm_q = sm_q.filter(SavedMark.period == period) if period is not None else sm_q.filter(SavedMark.period.is_(None))
+    sm_q.delete(synchronize_session=False)
     if existing:
         existing.amount_paid = amount_paid
         db.commit()

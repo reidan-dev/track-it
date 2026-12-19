@@ -30,8 +30,10 @@ export default defineConfig({
         ],
       },
       workbox: {
-        // Precache the app shell + static assets.
+        // Precache the app shell + core routes; skip heavy on-demand chunks
+        // (recharts & emoji-mart) so first-visit mobile SW install stays light.
         globPatterns: ['**/*.{js,css,html,svg,png,ico,woff2}'],
+        globIgnores: ['**/BarChart-*.js', '**/native-*.js', '**/module-*.js'],
         // A new SW takes over immediately instead of waiting for every tab to
         // close — pairs with the controllerchange reload in main.jsx.
         skipWaiting: true,

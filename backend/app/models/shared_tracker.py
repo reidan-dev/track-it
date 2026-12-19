@@ -1,4 +1,4 @@
-from sqlalchemy import Column, Integer, String, Numeric, DateTime, ForeignKey, Text, JSON
+from sqlalchemy import Column, Integer, String, Numeric, DateTime, ForeignKey, Text, JSON, UniqueConstraint
 from sqlalchemy.orm import relationship
 from datetime import datetime
 from app.database import Base
@@ -23,6 +23,9 @@ class SharedTrackerRow(Base):
 
 class SharedTrackerEntry(Base):
     __tablename__ = "shared_tracker_entries"
+    __table_args__ = (
+        UniqueConstraint("row_id", "month", "year", name="uq_shared_tracker_entry_row_month_year"),
+    )
 
     id = Column(Integer, primary_key=True, index=True)
     row_id = Column(Integer, ForeignKey("shared_tracker_rows.id"), nullable=False)

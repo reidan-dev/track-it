@@ -1,9 +1,6 @@
-import { formatCurrency, CURRENCY_SYMBOLS } from '@/lib/utils'
+import { useSyncExternalStore } from 'react'
+import { getGlobalCurrency, subscribeCurrency } from '@/lib/utils'
 
-export function useCurrency(currency = 'PHP') {
-  return {
-    currency,
-    symbol: CURRENCY_SYMBOLS[currency] || currency,
-    format: (amount) => formatCurrency(amount, currency),
-  }
+export function useCurrency() {
+  return useSyncExternalStore(subscribeCurrency, getGlobalCurrency, getGlobalCurrency)
 }

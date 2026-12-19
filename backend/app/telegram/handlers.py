@@ -434,9 +434,10 @@ def handle_callback(db, settings, user, token, cq):
         return
 
     if head == "pay":
-        _, kind, oid, y, m, viewp = parts
-        toast = _record_payment(db, user, kind, int(oid), int(y), int(m), int(viewp))
-        text, markup = views.due_view(db, user, int(y), int(m), int(viewp))
+        kind, oid, y, m, payp = parts[1], parts[2], parts[3], parts[4], parts[5]
+        viewp = int(parts[6]) if len(parts) > 6 else (int(payp) or 1)
+        toast = _record_payment(db, user, kind, int(oid), int(y), int(m), int(payp))
+        text, markup = views.due_view(db, user, int(y), int(m), viewp)
         edit(text, markup)
         api.answer_callback_query(token, cq_id, toast)
         return

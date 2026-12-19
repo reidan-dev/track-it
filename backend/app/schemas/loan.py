@@ -15,9 +15,12 @@ class LoanCreate(BaseModel):
 
 
 class LoanUpdate(BaseModel):
+    person_id: Optional[int] = None
+    direction: Optional[str] = None
     principal: Optional[Decimal] = None
     interest_rate: Optional[Decimal] = None
     total_terms: Optional[int] = None
+    start_date: Optional[date] = None
     notes: Optional[str] = None
 
 

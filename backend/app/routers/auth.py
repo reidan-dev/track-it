@@ -55,6 +55,7 @@ def refresh(
     response: Response,
     body: Optional[RefreshRequest] = None,
     refresh_token: Optional[str] = Cookie(default=None),
+    db: Session = Depends(get_db),
 ):
     # Prefer the token from the request body (origin-independent); fall back to
     # the cookie for browsers that still send it.
@@ -64,8 +65,11 @@ def refresh(
     payload = decode_token(token)
     if payload.get("type") != "refresh":
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid token type")
-    access_token = create_access_token({"sub": payload["sub"]})
-    new_refresh = create_refresh_token({"sub": payload["sub"]})
+    user_id = payload.get("sub")
+    if not user_id or not db.query(User.id).filter(User.id == int(user_id)).first():
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="User not found")
+    access_token = create_access_token({"sub": str(user_id)})
+    new_refresh = create_refresh_token({"sub": str(user_id)})
     _set_refresh_cookie(response, new_refresh)
     return {"access_token": access_token, "refresh_token": new_refresh}
 

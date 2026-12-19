@@ -29,6 +29,8 @@ export function DeductionsPanel({ itemType, itemId, amount, participants = [], p
   const invalidate = () => {
     qc.invalidateQueries({ queryKey: ['deductions'] })
     qc.invalidateQueries({ queryKey: ['dashboard'] })
+    qc.invalidateQueries({ queryKey: ['dashboard-trends'] })
+    qc.invalidateQueries({ queryKey: ['calendar'] })
   }
   const addMut = useMutation({
     mutationFn: createDeduction,

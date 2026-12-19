@@ -1,6 +1,5 @@
 import { useState } from 'react'
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import { HelpTip } from '@/components/shared/HelpTip'
+import { keepPreviousData, useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { usePeriod } from '@/contexts/PeriodContext'
 import { getIncome, createIncome, updateIncome, deleteIncome, receiveIncome, unreceiveIncome, settleIncomeParticipant, unsettleIncomeParticipant } from '@/api/income'
 import { getPeople } from '@/api/people'
@@ -10,21 +9,25 @@ import { Input, Label, Select } from '@/components/shared/Input'
 import { Badge } from '@/components/shared/Badge'
 import { Modal } from '@/components/shared/Modal'
 import { ConfirmDialog } from '@/components/shared/ConfirmDialog'
+import { PageHeader } from '@/components/shared/PageHeader'
 import { PersonSelect, personName } from '@/components/shared/PersonSelect'
 import { ParticipantsEditor, ParticipantsBadge, ME_ID } from '@/components/shared/ParticipantsEditor'
 import { useDeductions, deductionsFor } from '@/lib/deductions'
 import { DeductionsPanel } from '@/components/shared/DeductionsPanel'
 import { SplitTracker } from '@/components/shared/SplitTracker'
-import { formatCurrency, INCOME_TYPES, getBillingPeriod, cn } from '@/lib/utils'
+import { formatCurrency, INCOME_TYPES, getBillingPeriod, todayISO, parseLocalDate, cn } from '@/lib/utils'
 import { Plus, Trash2, Pencil, CalendarClock, Repeat, Check, X } from 'lucide-react'
 import { SkeletonList } from '@/components/shared/Loading'
 import { PersonAvatars } from '@/components/shared/PersonAvatars'
 
-const now = new Date()
-const EMPTY_FORM = {
-  source: '', amount: '', date: now.toISOString().slice(0, 10), type: 'Salary', payable_from: null, due_date: '',
-  earned_by: null, participants: [], participant_amounts: {},
-  is_recurring: false, end_month: '', end_year: '', period: getBillingPeriod(now.getDate()),
+const makeEmptyForm = () => {
+  const now = new Date()
+  return {
+    source: '', amount: '', date: todayISO(now), type: 'Salary', payable_from: null, due_date: '',
+    earned_by: null, participants: [], participant_amounts: {},
+    is_recurring: false, start_month: null, start_year: null, end_month: '', end_year: '',
+    period: getBillingPeriod(now.getDate()),
+  }
 }
 
 function PeriodSelect({ value, onChange, className }) {
@@ -59,6 +62,8 @@ function RecurringIncomeRow({ entry, month, year, people, allDeductions, onEdit 
   const invalidate = () => {
     qc.invalidateQueries({ queryKey: ['income'] })
     qc.invalidateQueries({ queryKey: ['dashboard'] })
+    qc.invalidateQueries({ queryKey: ['dashboard-trends'] })
+    qc.invalidateQueries({ queryKey: ['calendar'] })
   }
   const receiveMutation = useMutation({
     mutationFn: ({ amount }) => receiveIncome(entry.id, month, year, { period, amount }),
@@ -190,12 +195,13 @@ export default function Income() {
   const { month, year } = usePeriod()
   const [showForm, setShowForm] = useState(false)
   const [editingId, setEditingId] = useState(null)
-  const [form, setForm] = useState(EMPTY_FORM)
+  const [form, setForm] = useState(makeEmptyForm)
   const [confirmDelete, setConfirmDelete] = useState(null)
 
   const { data: entries = [], isLoading } = useQuery({
     queryKey: ['income', month, year],
     queryFn: () => getIncome({ month, year }).then(r => r.data),
+    placeholderData: keepPreviousData,
   })
   const { data: people = [] } = useQuery({ queryKey: ['people'], queryFn: () => getPeople().then(r => r.data) })
   const allDeductions = useDeductions(month, year)
@@ -203,6 +209,8 @@ export default function Income() {
   const invalidate = () => {
     qc.invalidateQueries({ queryKey: ['income'] })
     qc.invalidateQueries({ queryKey: ['dashboard'] })
+    qc.invalidateQueries({ queryKey: ['dashboard-trends'] })
+    qc.invalidateQueries({ queryKey: ['calendar'] })
   }
 
   const addMutation = useMutation({ mutationFn: createIncome, onSuccess: () => { invalidate(); closeForm() } })
@@ -221,28 +229,36 @@ export default function Income() {
     setForm({
       source: e.source, amount: String(e.amount), date: e.date, type: e.type, payable_from: e.payable_from ?? null, due_date: e.due_date || '',
       earned_by: e.earned_by ?? null, participants: e.participants || [], participant_amounts: e.participant_amounts || {},
-      is_recurring: !!e.is_recurring, end_month: e.end_month ?? '', end_year: e.end_year ?? '',
+      is_recurring: !!e.is_recurring, start_month: e.start_month ?? null, start_year: e.start_year ?? null,
+      end_month: e.end_month ?? '', end_year: e.end_year ?? '',
       period: e.period || 1,
     })
     setEditingId(e.id)
     setShowForm(true)
   }
 
-  const closeForm = () => { setShowForm(false); setEditingId(null); setForm(EMPTY_FORM) }
+  const closeForm = () => { setShowForm(false); setEditingId(null); setForm(makeEmptyForm()) }
 
   const handleSubmit = (e) => {
     e.preventDefault()
-    const { end_month, end_year, ...rest } = form
+    const { start_month, start_year, end_month, end_year, ...rest } = form
     const commonEnd = { end_month: end_month ? parseInt(end_month) : null, end_year: end_year ? parseInt(end_year) : null }
+    const amountNum = parseFloat(form.amount)
     let payload
     if (form.is_recurring) {
-      // A template has no single transaction date — pin it to the currently
-      // viewed period; actual occurrences (and their own period) are recorded
-      // via receipts instead. This just seeds the receive form's default.
-      payload = { ...rest, ...commonEnd, due_date: null, date: `${year}-${String(month).padStart(2, '0')}-01`, month, year, start_month: month, start_year: year }
+      const sm = editingId && start_month ? start_month : month
+      const sy = editingId && start_year ? start_year : year
+      payload = {
+        ...rest, ...commonEnd, amount: amountNum, due_date: null,
+        date: `${sy}-${String(sm).padStart(2, '0')}-01`,
+        month: sm, year: sy, start_month: sm, start_year: sy,
+      }
     } else {
-      const d = new Date(form.date)
-      payload = { ...rest, ...commonEnd, due_date: form.due_date || null, month: d.getMonth() + 1, year: d.getFullYear() }
+      const d = parseLocalDate(form.date)
+      payload = {
+        ...rest, ...commonEnd, amount: amountNum, due_date: form.due_date || null,
+        month: d.getMonth() + 1, year: d.getFullYear(),
+      }
     }
     if (editingId) editMutation.mutate({ id: editingId, data: payload })
     else addMutation.mutate(payload)
@@ -265,12 +281,14 @@ export default function Income() {
 
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-between">
-        <h1 className="text-2xl font-bold flex items-center gap-1.5">Income <HelpTip text="Record what you earn each month, by source. Recurring incomes repeat automatically but only count once marked received." /></h1>
-        <Button onClick={() => { setShowForm(true); setEditingId(null); setForm(EMPTY_FORM) }}>
-          <Plus className="w-4 h-4 mr-2" />Add Income
+      <PageHeader
+        title="Income"
+        help="Record what you earn each month, by source. Recurring incomes repeat automatically but only count once marked received."
+      >
+        <Button onClick={() => { setShowForm(true); setEditingId(null); setForm(makeEmptyForm()) }}>
+          <Plus className="w-4 h-4 mr-1.5" />Add Income
         </Button>
-      </div>
+      </PageHeader>
 
       <div className="grid grid-cols-3 gap-2 sm:gap-4">
         <Card><CardContent className="pt-4 min-w-0"><p className="text-xs text-muted-foreground truncate">Total</p><p className="text-base sm:text-xl font-bold text-green-500 tabular-nums break-words leading-tight">{formatCurrency(total)}</p></CardContent></Card>
@@ -299,8 +317,8 @@ export default function Income() {
           return (
           <Card key={e.id}>
             <CardContent className="py-3">
-              <div className="flex items-center justify-between">
-                <div>
+              <div className="flex items-center justify-between gap-2">
+                <div className="min-w-0 flex-1">
                   <p className="font-medium text-sm flex items-center gap-1.5 min-w-0">
                     <span className="truncate">{e.source}</span>
                     {e.payable_from != null && <PersonAvatars ids={[e.payable_from]} people={people} roles={{ [e.payable_from]: 'income from' }} title="From" />}

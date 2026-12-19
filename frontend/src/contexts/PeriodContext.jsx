@@ -1,18 +1,21 @@
 import { createContext, useContext, useMemo, useState } from 'react'
 
 const PeriodContext = createContext(null)
-const now = new Date()
-const CUR_MONTH = now.getMonth() + 1
-const CUR_YEAR = now.getFullYear()
+
+function currentYM() {
+  const d = new Date()
+  return { month: d.getMonth() + 1, year: d.getFullYear() }
+}
 
 /**
- * App-wide "viewed month" shared by month-based pages (Bills, Installments,
- * Expenses, Income, Summary, Calendar) so a single < Month Year > navigator
- * drives all of them. Lives above the routes so it survives navigation.
+ * App-wide "viewed month" shared by month-based pages (Overview, Bills,
+ * Installments, Expenses, Income, Calendar, Shared Tracker) so a single
+ * < Month Year > navigator drives all of them. Lives above the routes.
  */
 export function PeriodProvider({ children }) {
-  const [month, setMonth] = useState(CUR_MONTH)
-  const [year, setYear] = useState(CUR_YEAR)
+  const initial = currentYM()
+  const [month, setMonth] = useState(initial.month)
+  const [year, setYear] = useState(initial.year)
 
   const shift = (delta) => {
     const idx = year * 12 + (month - 1) + delta
@@ -20,6 +23,7 @@ export function PeriodProvider({ children }) {
     setMonth((idx % 12) + 1)
   }
 
+  const cur = currentYM()
   const value = useMemo(() => ({
     month,
     year,
@@ -27,9 +31,13 @@ export function PeriodProvider({ children }) {
     setYear,
     prev: () => shift(-1),
     next: () => shift(1),
-    reset: () => { setMonth(CUR_MONTH); setYear(CUR_YEAR) },
-    isCurrent: month === CUR_MONTH && year === CUR_YEAR,
-  }), [month, year])
+    reset: () => {
+      const now = currentYM()
+      setMonth(now.month)
+      setYear(now.year)
+    },
+    isCurrent: month === cur.month && year === cur.year,
+  }), [month, year, cur.month, cur.year])
 
   return <PeriodContext.Provider value={value}>{children}</PeriodContext.Provider>
 }

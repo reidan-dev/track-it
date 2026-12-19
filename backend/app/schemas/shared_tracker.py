@@ -21,7 +21,7 @@ class SharedTrackerRowUpdate(BaseModel):
 
 class SharedTrackerEntryUpdate(BaseModel):
     amount: Optional[Decimal] = None
-    state: Optional[str] = None
+    state: Optional[Literal["paid", "unpaid"]] = None
     notes: Optional[str] = None
     held_by: Optional[int] = None
     period: Optional[Literal[1, 2]] = None

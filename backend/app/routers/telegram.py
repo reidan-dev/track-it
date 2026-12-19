@@ -7,10 +7,9 @@ Always returns 200 so Telegram doesn't retry on app-level errors.
 """
 import logging
 
-from fastapi import APIRouter, Depends, Request
-from sqlalchemy.orm import Session
+from fastapi import APIRouter, BackgroundTasks, Request
 
-from app.database import get_db
+from app.database import SessionLocal
 from app.models.user import User, UserSettings
 from app.telegram.handlers import process_update
 
@@ -19,30 +18,36 @@ logger = logging.getLogger("trackit.telegram")
 router = APIRouter(prefix="/telegram", tags=["telegram"])
 
 
+def _run_update_in_background(secret: str, header: str | None, update: dict):
+    db = SessionLocal()
+    try:
+        settings = db.query(UserSettings).filter(
+            UserSettings.telegram_webhook_secret == secret,
+        ).first()
+        if not settings:
+            return
+        if header != secret:
+            logger.warning("Telegram webhook secret header mismatch for user %s", settings.user_id)
+            return
+        if not (settings.telegram_enabled and settings.telegram_bot_token):
+            return
+        user = db.query(User).filter(User.id == settings.user_id).first()
+        if not user:
+            return
+        process_update(db, settings, user, update)
+    except Exception:  # noqa: BLE001
+        logger.exception("Telegram webhook processing failed")
+    finally:
+        db.close()
+
+
 @router.post("/webhook/{secret}")
-async def telegram_webhook(secret: str, request: Request, db: Session = Depends(get_db)):
-    settings = db.query(UserSettings).filter(
-        UserSettings.telegram_webhook_secret == secret,
-    ).first()
-    if not settings:
-        return {"ok": True}  # unknown secret — drop silently
-
+async def telegram_webhook(secret: str, request: Request, background_tasks: BackgroundTasks):
     header = request.headers.get("X-Telegram-Bot-Api-Secret-Token")
-    if header != secret:
-        logger.warning("Telegram webhook secret header mismatch for user %s", settings.user_id)
-        return {"ok": True}
-
-    if not (settings.telegram_enabled and settings.telegram_bot_token):
-        return {"ok": True}
-
-    user = db.query(User).filter(User.id == settings.user_id).first()
-    if not user:
-        return {"ok": True}
-
     try:
         update = await request.json()
     except Exception:  # noqa: BLE001
         return {"ok": True}
 
-    process_update(db, settings, user, update)
+    background_tasks.add_task(_run_update_in_background, secret, header, update)
     return {"ok": True}

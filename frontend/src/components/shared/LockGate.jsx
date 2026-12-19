@@ -112,17 +112,26 @@ function LockScreen({ onUnlocked }) {
 export function LockGate({ active = true, children }) {
   const [locked, setLocked] = useState(() => active && isLockEnabled())
   const hiddenAt = useRef(null)
+  const activeRef = useRef(active)
+  activeRef.current = active
 
-  // Lock the moment a lock-enabled session becomes active (e.g. after login).
+  // If the user logs out, clear lock state and background timestamp.
+  // Do NOT re-lock immediately right after signing in with email/password.
   useEffect(() => {
-    if (active && isLockEnabled()) setLocked(true)
+    if (!active) {
+      setLocked(false)
+      hiddenAt.current = null
+    }
   }, [active])
 
   useEffect(() => {
-    const onHide = () => { hiddenAt.current = Date.now() }
+    const onHide = () => {
+      if (activeRef.current && isLockEnabled()) hiddenAt.current = Date.now()
+    }
     const onShow = () => {
-      if (!active || !isLockEnabled()) return
+      if (!activeRef.current || !isLockEnabled()) return
       if (hiddenAt.current && Date.now() - hiddenAt.current >= getTimeoutMs()) {
+        hiddenAt.current = null
         setLocked(true)
       }
     }
@@ -138,10 +147,15 @@ export function LockGate({ active = true, children }) {
     }
   }, [])
 
+  const handleUnlocked = () => {
+    hiddenAt.current = null
+    setLocked(false)
+  }
+
   return (
     <>
       {children}
-      {active && locked && <LockScreen onUnlocked={() => setLocked(false)} />}
+      {active && locked && <LockScreen onUnlocked={handleUnlocked} />}
     </>
   )
 }

@@ -1,6 +1,6 @@
 import { useState } from 'react'
-import { HelpTip } from '@/components/shared/HelpTip'
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { Link } from 'react-router-dom'
 import { getLoans, createLoan, updateLoan, deleteLoan, addLoanPayment, settleLoan } from '@/api/loans'
 import { getPeople } from '@/api/people'
 import { Card, CardContent } from '@/components/shared/Card'
@@ -9,13 +9,23 @@ import { Input, Label, Select, Textarea } from '@/components/shared/Input'
 import { Badge } from '@/components/shared/Badge'
 import { Modal } from '@/components/shared/Modal'
 import { ConfirmDialog } from '@/components/shared/ConfirmDialog'
-import { formatCurrency } from '@/lib/utils'
-import { Plus, Trash2, Pencil } from 'lucide-react'
+import { PageHeader } from '@/components/shared/PageHeader'
+import { SegmentedControl } from '@/components/shared/SegmentedControl'
+import { formatCurrency, todayISO } from '@/lib/utils'
+import { Plus, Trash2, Pencil, TrendingDown } from 'lucide-react'
 import { useOptimistic, tempId } from '@/lib/optimistic'
 import { SkeletonList } from '@/components/shared/Loading'
 import { PersonAvatars } from '@/components/shared/PersonAvatars'
 
-const EMPTY_FORM = { person_id: '', direction: 'borrowed', principal: '', interest_rate: '', total_terms: '', start_date: new Date().toISOString().slice(0, 10), notes: '' }
+const makeEmptyForm = () => ({
+  person_id: '', direction: 'borrowed', principal: '', interest_rate: '',
+  total_terms: '', start_date: todayISO(), notes: '',
+})
+
+const LOAN_TABS = [
+  { value: 'borrowed', label: 'I Borrowed' },
+  { value: 'lent', label: 'I Lent' },
+]
 
 export default function Loans() {
   const qc = useQueryClient()
@@ -24,7 +34,8 @@ export default function Loans() {
   const [editingId, setEditingId] = useState(null)
   const [showPay, setShowPay] = useState(null)
   const [confirmDelete, setConfirmDelete] = useState(null)
-  const [form, setForm] = useState(EMPTY_FORM)
+  const [confirmSettle, setConfirmSettle] = useState(null)
+  const [form, setForm] = useState(makeEmptyForm)
   const [payAmount, setPayAmount] = useState('')
   const [payNote, setPayNote] = useState('')
 
@@ -35,19 +46,24 @@ export default function Loans() {
   const activeFiltered = filtered.filter(l => l.status === 'active')
   const settledFiltered = filtered.filter(l => l.status === 'settled')
 
+  const also = [['dashboard'], ['dashboard-trends'], ['calendar'], ['payoff-timeline']]
+
   const addMutation = useOptimistic(qc, ['loans'], {
     mutationFn: createLoan,
     apply: (loans, data) => [...loans, { id: tempId(), payments: [], terms_paid: 0, status: 'active', ...data }],
     onSuccess: () => closeForm(),
+    also,
   })
   const editMutation = useOptimistic(qc, ['loans'], {
     mutationFn: ({ id, data }) => updateLoan(id, data),
     apply: (loans, { id, data }) => loans.map(l => (l.id === id ? { ...l, ...data } : l)),
     onSuccess: () => closeForm(),
+    also,
   })
   const delMutation = useOptimistic(qc, ['loans'], {
     mutationFn: deleteLoan,
     apply: (loans, id) => loans.filter(l => l.id !== id),
+    also,
   })
   const payMutation = useOptimistic(qc, ['loans'], {
     mutationFn: ({ id, amount, note }) => addLoanPayment(id, { amount: parseFloat(amount), note }),
@@ -57,10 +73,12 @@ export default function Loans() {
       terms_paid: (l.terms_paid || 0) + 1,
     } : l)),
     onSuccess: () => setShowPay(null),
+    also,
   })
   const settleMutation = useOptimistic(qc, ['loans'], {
     mutationFn: (id) => settleLoan(id),
     apply: (loans, id) => loans.map(l => (l.id === id ? { ...l, status: 'settled' } : l)),
+    also,
   })
 
   const openEdit = (e, loan) => {
@@ -78,7 +96,7 @@ export default function Loans() {
     setShowForm(true)
   }
 
-  const closeForm = () => { setShowForm(false); setEditingId(null); setForm(EMPTY_FORM) }
+  const closeForm = () => { setShowForm(false); setEditingId(null); setForm(makeEmptyForm()) }
 
   const handleSubmit = (e) => {
     e.preventDefault()
@@ -97,33 +115,33 @@ export default function Loans() {
 
   const remaining = (loan) => {
     const paid = loan.payments?.reduce((s, p) => s + parseFloat(p.amount), 0) || 0
-    return parseFloat(loan.principal) - paid
+    return Math.max(0, parseFloat(loan.principal) - paid)
   }
 
   const totalOwed = activeFiltered.reduce((s, l) => s + remaining(l), 0)
 
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-between">
-        <h1 className="text-2xl font-bold flex items-center gap-1.5">Loans <HelpTip text="Money you've borrowed or lent. Record payments and settle once fully paid." /></h1>
-        <Button onClick={() => { setShowForm(true); setEditingId(null); setForm(EMPTY_FORM) }}>
-          <Plus className="w-4 h-4 mr-2" />Add Loan
+      <PageHeader
+        title="Loans"
+        help="Money you've borrowed or lent. Record payments and settle once fully paid."
+      >
+        <Link to="/dashboard?tab=payoff">
+          <Button variant="outline" size="sm">
+            <TrendingDown className="w-4 h-4 mr-1.5" />Payoff Timeline
+          </Button>
+        </Link>
+        <Button onClick={() => { setShowForm(true); setEditingId(null); setForm(makeEmptyForm()) }}>
+          <Plus className="w-4 h-4 mr-1.5" />Add Loan
         </Button>
-      </div>
+      </PageHeader>
 
-      <div className="flex gap-2">
-        {['borrowed', 'lent'].map(t => (
-          <button key={t} onClick={() => setTab(t)}
-            className={`px-4 py-2 rounded text-sm font-medium ${tab === t ? 'bg-primary text-primary-foreground' : 'bg-muted text-muted-foreground hover:bg-accent'}`}>
-            {t === 'borrowed' ? 'I Borrowed' : 'I Lent'}
-          </button>
-        ))}
-      </div>
+      <SegmentedControl options={LOAN_TABS} value={tab} onChange={setTab} />
 
       <Card>
         <CardContent className="py-4">
           <p className="text-xs text-muted-foreground">Active {tab === 'borrowed' ? 'owed by me' : 'owed to me'}</p>
-          <p className="text-2xl font-bold">{formatCurrency(totalOwed)}</p>
+          <p className="text-2xl font-bold tabular-nums mt-0.5">{formatCurrency(totalOwed)}</p>
         </CardContent>
       </Card>
 
@@ -132,45 +150,54 @@ export default function Loans() {
         <p className="text-sm text-muted-foreground">No loans {tab === 'borrowed' ? 'borrowed' : 'lent'} yet.</p>
       )}
 
-      {activeFiltered.map(loan => {
-        const person = getPerson(loan.person_id)
-        const rem = remaining(loan)
-        return (
-          <Card key={loan.id}>
-            <div className="flex items-center gap-3 px-3 py-2.5">
-              <div className="flex-1 min-w-0">
-                <p className="font-medium text-sm flex items-center gap-1.5 min-w-0">
-                  <span className="truncate">{person?.name || 'Unknown'}</span>
-                  {loan.person_id != null && <PersonAvatars ids={[loan.person_id]} people={people} roles={{ [loan.person_id]: loan.direction === 'borrowed' ? 'you borrowed' : 'you lent' }} title="Loan with" />}
-                </p>
-                <p className="text-xs text-muted-foreground truncate">
-                  <span className="text-foreground font-medium">{formatCurrency(rem)}</span> left of {formatCurrency(loan.principal)}
-                  {loan.total_terms ? ` · ${loan.terms_paid}/${loan.total_terms} terms` : ''}
-                  {loan.notes ? ` · ${loan.notes}` : ''}
-                </p>
+      <div className="space-y-2.5">
+        {activeFiltered.map(loan => {
+          const person = getPerson(loan.person_id)
+          const rem = remaining(loan)
+          return (
+            <Card key={loan.id}>
+              <div className="flex flex-wrap items-center justify-between gap-2.5 px-4 py-3">
+                <div className="flex-1 min-w-[180px]">
+                  <p className="font-medium text-sm flex items-center gap-1.5 min-w-0">
+                    <span className="truncate">{person?.nickname || person?.name || 'Unknown'}</span>
+                    {loan.person_id != null && (
+                      <PersonAvatars
+                        ids={[loan.person_id]}
+                        people={people}
+                        roles={{ [loan.person_id]: loan.direction === 'borrowed' ? 'you borrowed' : 'you lent' }}
+                        title="Loan with"
+                      />
+                    )}
+                  </p>
+                  <p className="text-xs text-muted-foreground truncate mt-0.5 tabular-nums">
+                    <span className="text-foreground font-semibold">{formatCurrency(rem)}</span> left of {formatCurrency(loan.principal)}
+                    {loan.total_terms ? ` · ${loan.terms_paid}/${loan.total_terms} terms` : ''}
+                    {loan.notes ? ` · ${loan.notes}` : ''}
+                  </p>
+                </div>
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <Button size="sm" variant="outline" onClick={() => { setShowPay(loan.id); setPayAmount(''); setPayNote('') }}>Pay</Button>
+                  <Button size="sm" variant="secondary" onClick={() => setConfirmSettle(loan)}>Settle</Button>
+                  <button onClick={e => openEdit(e, loan)} aria-label="Edit loan" className="p-1.5 text-muted-foreground hover:text-foreground rounded-md hover:bg-accent">
+                    <Pencil className="w-3.5 h-3.5" />
+                  </button>
+                  <button onClick={() => setConfirmDelete(loan)} aria-label="Delete loan" className="p-1.5 text-muted-foreground hover:text-destructive rounded-md hover:bg-accent">
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
+                </div>
               </div>
-              <div className="flex items-center gap-1.5 shrink-0">
-                <Button size="sm" variant="outline" onClick={() => { setShowPay(loan.id); setPayAmount(''); setPayNote('') }}>Pay</Button>
-                <Button size="sm" variant="secondary" onClick={() => settleMutation.mutate(loan.id)}>Settle</Button>
-                <button onClick={e => openEdit(e, loan)} className="p-1.5 text-muted-foreground hover:text-foreground rounded hover:bg-accent">
-                  <Pencil className="w-3.5 h-3.5" />
-                </button>
-                <button onClick={() => setConfirmDelete(loan)} className="p-1.5 text-muted-foreground hover:text-destructive rounded hover:bg-accent">
-                  <Trash2 className="w-3.5 h-3.5" />
-                </button>
-              </div>
-            </div>
-          </Card>
-        )
-      })}
+            </Card>
+          )
+        })}
+      </div>
 
       {settledFiltered.length > 0 && (
-        <div>
-          <h2 className="text-sm font-semibold text-muted-foreground uppercase tracking-wide mb-2">Settled</h2>
+        <div className="space-y-2">
+          <h2 className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">Settled</h2>
           {settledFiltered.map(loan => (
-            <Card key={loan.id} className="opacity-60">
-              <CardContent className="py-3 flex justify-between items-center text-sm">
-                <span>{getPerson(loan.person_id)?.name} — {formatCurrency(loan.principal)}</span>
+            <Card key={loan.id} className="opacity-65">
+              <CardContent className="py-3 flex justify-between items-center text-sm gap-2">
+                <span className="truncate">{getPerson(loan.person_id)?.nickname || getPerson(loan.person_id)?.name} — <span className="tabular-nums">{formatCurrency(loan.principal)}</span></span>
                 <Badge variant="success">Settled</Badge>
               </CardContent>
             </Card>
@@ -194,7 +221,7 @@ export default function Loans() {
             <Label>Person</Label>
             <Select value={form.person_id} onChange={e => setForm(f => ({ ...f, person_id: e.target.value }))} required>
               <option value="">Select…</option>
-              {people.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
+              {people.map(p => <option key={p.id} value={p.id}>{p.nickname || p.name}</option>)}
             </Select>
           </div>
           <div className="space-y-1.5">
@@ -205,10 +232,10 @@ export default function Loans() {
             </Select>
           </div>
           <div className="grid grid-cols-2 gap-3">
-            <div className="space-y-1.5"><Label>Principal</Label><Input type="number" step="0.01" value={form.principal} onChange={e => setForm(f => ({ ...f, principal: e.target.value }))} required /></div>
-            <div className="space-y-1.5"><Label>Terms (optional)</Label><Input type="number" value={form.total_terms} onChange={e => setForm(f => ({ ...f, total_terms: e.target.value }))} /></div>
+            <div className="space-y-1.5"><Label>Principal</Label><Input type="number" step="0.01" min="0" value={form.principal} onChange={e => setForm(f => ({ ...f, principal: e.target.value }))} required /></div>
+            <div className="space-y-1.5"><Label>Terms (optional)</Label><Input type="number" min="1" value={form.total_terms} onChange={e => setForm(f => ({ ...f, total_terms: e.target.value }))} /></div>
           </div>
-          <div className="space-y-1.5"><Label>Start Date</Label><Input type="date" value={form.start_date} onChange={e => setForm(f => ({ ...f, start_date: e.target.value }))} /></div>
+          <div className="space-y-1.5"><Label>Start Date</Label><Input type="date" value={form.start_date} onChange={e => setForm(f => ({ ...f, start_date: e.target.value }))} required /></div>
           <div className="space-y-1.5"><Label>Notes</Label><Textarea value={form.notes} onChange={e => setForm(f => ({ ...f, notes: e.target.value }))} rows={2} /></div>
         </form>
       </Modal>
@@ -223,10 +250,19 @@ export default function Loans() {
         }
       >
         <div className="space-y-4 pb-1">
-          <div className="space-y-1.5"><Label>Amount</Label><Input type="number" step="0.01" value={payAmount} onChange={e => setPayAmount(e.target.value)} /></div>
+          <div className="space-y-1.5"><Label>Amount</Label><Input type="number" step="0.01" min="0" value={payAmount} onChange={e => setPayAmount(e.target.value)} /></div>
           <div className="space-y-1.5"><Label>Note</Label><Input value={payNote} onChange={e => setPayNote(e.target.value)} /></div>
         </div>
       </Modal>
+
+      <ConfirmDialog
+        open={confirmSettle != null}
+        title="Settle loan?"
+        confirmLabel="Mark settled"
+        message={`Mark this ${confirmSettle?.direction || ''} loan with ${getPerson(confirmSettle?.person_id)?.name || 'Unknown'} as fully settled?`}
+        onCancel={() => setConfirmSettle(null)}
+        onConfirm={() => { settleMutation.mutate(confirmSettle.id); setConfirmSettle(null) }}
+      />
 
       <ConfirmDialog
         open={confirmDelete != null}

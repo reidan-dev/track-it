@@ -8,20 +8,23 @@ import { ReceiptCapture } from '@/components/shared/ReceiptCapture'
 import { PersonSelect } from '@/components/shared/PersonSelect'
 import { createExpense } from '@/api/expenses'
 import { createIncome } from '@/api/income'
+import { getExpenseTemplates, markTemplateUsed } from '@/api/expenseTemplates'
 import { getPeople } from '@/api/people'
 import { ME_ID } from '@/components/shared/ParticipantsEditor'
-import { EXPENSE_CATEGORIES, INCOME_TYPES, getBillingPeriod, CURRENCY_SYMBOLS } from '@/lib/utils'
-import { cn } from '@/lib/utils'
-
-const today = () => new Date().toISOString().slice(0, 10)
+import { useCurrency } from '@/hooks/useCurrency'
+import {
+  EXPENSE_CATEGORIES, INCOME_TYPES, getBillingPeriod, CURRENCY_SYMBOLS,
+  todayISO, parseLocalDate, formatCurrency, cn,
+} from '@/lib/utils'
+import { Zap } from 'lucide-react'
 
 /**
- * Fast amount-first capture sheet. Defaults to Expense; toggle to Income.
- * Designed to log something in as few taps as possible from the FAB.
+ * Fast amount-first capture sheet (available on both desktop & mobile).
+ * Includes 1-tap Expense Presets for instant logging of recurring purchases.
  */
 export function QuickAddSheet({ open, onClose, defaultType = 'expense' }) {
   const qc = useQueryClient()
-  const currency = qc.getQueryData(['settings'])?.currency || 'PHP'
+  const currency = useCurrency()
   const symbol = CURRENCY_SYMBOLS[currency] || ''
   const amountRef = useRef(null)
 
@@ -31,29 +34,37 @@ export function QuickAddSheet({ open, onClose, defaultType = 'expense' }) {
   const [category, setCategory] = useState('Food')
   const [incomeType, setIncomeType] = useState('Salary')
   const [paymentMethod, setPaymentMethod] = useState('')
-  const [date, setDate] = useState(today())
+  const [date, setDate] = useState(() => todayISO())
   const [receipt, setReceipt] = useState(null)
-  const [paidBy, setPaidBy] = useState(null)        // null = I paid
-  const [splitWith, setSplitWith] = useState([])     // person ids sharing (besides me)
+  const [paidBy, setPaidBy] = useState(null)
+  const [splitWith, setSplitWith] = useState([])
+  const [errorMsg, setErrorMsg] = useState('')
 
-  const { data: people = [] } = useQuery({ queryKey: ['people'], queryFn: () => getPeople().then(r => r.data) })
+  // Only fetch when sheet is actually open (avoids extra network calls on every page load)
+  const { data: people = [] } = useQuery({
+    queryKey: ['people'],
+    queryFn: () => getPeople().then(r => r.data),
+    enabled: open,
+  })
+  const { data: templates = [] } = useQuery({
+    queryKey: ['expense-templates'],
+    queryFn: () => getExpenseTemplates().then(r => r.data),
+    enabled: open && type === 'expense',
+  })
 
   const reset = () => {
     setType(defaultType); setAmount(''); setName(''); setCategory('Food')
-    setIncomeType('Salary'); setPaymentMethod(''); setDate(today()); setReceipt(null)
-    setPaidBy(null); setSplitWith([])
+    setIncomeType('Salary'); setPaymentMethod(''); setDate(todayISO()); setReceipt(null)
+    setPaidBy(null); setSplitWith([]); setErrorMsg('')
   }
 
-  // Fresh state + focus amount each time it opens.
   useEffect(() => {
     if (open) {
       reset()
-      const t = setTimeout(() => amountRef.current?.focus(), 250)
+      const t = setTimeout(() => amountRef.current?.focus(), 200)
       return () => clearTimeout(t)
     }
   }, [open]) // eslint-disable-line react-hooks/exhaustive-deps
-
-  const close = () => { onClose(); }
 
   const mutation = useMutation({
     mutationFn: (payload) => (type === 'expense' ? createExpense(payload) : createIncome(payload)),
@@ -61,16 +72,32 @@ export function QuickAddSheet({ open, onClose, defaultType = 'expense' }) {
       qc.invalidateQueries({ queryKey: ['expenses'] })
       qc.invalidateQueries({ queryKey: ['income'] })
       qc.invalidateQueries({ queryKey: ['dashboard'] })
+      qc.invalidateQueries({ queryKey: ['dashboard-trends'] })
       qc.invalidateQueries({ queryKey: ['calendar'] })
-      close()
+      qc.invalidateQueries({ queryKey: ['payment-methods'] })
+      onClose()
+    },
+    onError: () => {
+      setErrorMsg('Could not save entry. Check your connection and try again.')
     },
   })
 
+  const applyTemplate = (tpl) => {
+    setType('expense')
+    setAmount(String(tpl.amount))
+    setName(tpl.name)
+    setCategory(tpl.category)
+    setPaymentMethod(tpl.payment_method || '')
+    setSplitWith((tpl.participants || []).filter(id => id !== ME_ID))
+    markTemplateUsed(tpl.id).then(() => qc.invalidateQueries({ queryKey: ['expense-templates'] })).catch(() => {})
+  }
+
   const handleSubmit = (e) => {
     e.preventDefault()
+    setErrorMsg('')
     const value = parseFloat(amount)
     if (!value || value <= 0) return
-    const d = new Date(date)
+    const d = parseLocalDate(date)
     const base = {
       amount: value,
       date,
@@ -92,13 +119,16 @@ export function QuickAddSheet({ open, onClose, defaultType = 'expense' }) {
   return (
     <Modal
       open={open}
-      onClose={close}
+      onClose={onClose}
       title="Quick add"
       footer={
-        <Button type="submit" form="quick-add-form" className="w-full h-11"
-          disabled={mutation.isPending || !amount}>
-          {mutation.isPending ? 'Saving…' : `Add ${type === 'expense' ? 'expense' : 'income'}`}
-        </Button>
+        <div className="space-y-2">
+          {errorMsg && <p className="text-xs text-destructive text-center">{errorMsg}</p>}
+          <Button type="submit" form="quick-add-form" className="w-full h-11"
+            disabled={mutation.isPending || !amount}>
+            {mutation.isPending ? 'Saving…' : `Add ${type === 'expense' ? 'expense' : 'income'}`}
+          </Button>
+        </div>
       }
     >
       <form id="quick-add-form" onSubmit={handleSubmit} className="space-y-4 pb-1">
@@ -118,6 +148,28 @@ export function QuickAddSheet({ open, onClose, defaultType = 'expense' }) {
             </button>
           ))}
         </div>
+
+        {/* 1-Tap Presets */}
+        {type === 'expense' && templates.length > 0 && (
+          <div className="space-y-1.5">
+            <span className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground flex items-center gap-1">
+              <Zap className="w-3 h-3 text-amber-500" /> Presets (tap to fill)
+            </span>
+            <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+              {templates.map(tpl => (
+                <button
+                  key={tpl.id}
+                  type="button"
+                  onClick={() => applyTemplate(tpl)}
+                  className="shrink-0 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border border-border bg-muted/40 hover:border-primary/60 hover:bg-primary/5 text-xs font-medium transition-colors"
+                >
+                  <span>{tpl.name}</span>
+                  <span className="text-muted-foreground tabular-nums">{formatCurrency(tpl.amount)}</span>
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
 
         {/* Big amount-first input */}
         <div className="relative">

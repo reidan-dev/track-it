@@ -1,5 +1,5 @@
 from fastapi import APIRouter, Depends, HTTPException
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, selectinload
 from app.database import get_db
 from app.auth import get_current_user
 from app.models.user import User
@@ -14,7 +14,12 @@ def list_loans(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    return db.query(Loan).filter(Loan.user_id == current_user.id).all()
+    return (
+        db.query(Loan)
+        .options(selectinload(Loan.payments))
+        .filter(Loan.user_id == current_user.id)
+        .all()
+    )
 
 
 @router.post("", response_model=LoanOut, status_code=201)
@@ -72,7 +77,11 @@ def add_loan_payment(
         raise HTTPException(status_code=404, detail="Loan not found")
     payment = LoanPayment(loan_id=loan_id, **data.model_dump())
     db.add(payment)
-    loan.terms_paid += 1
+    loan.terms_paid = (loan.terms_paid or 0) + 1
+    db.flush()
+    total_paid = sum(float(p.amount) for p in loan.payments)
+    if total_paid >= float(loan.principal) - 0.005:
+        loan.status = "settled"
     db.commit()
     db.refresh(payment)
     return payment

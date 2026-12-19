@@ -47,10 +47,10 @@ def due_view(db, user, year, month, period):
     rows = []
     for b in bills:
         p = period if b.frequency == "biweekly" else 0
-        rows.append([(f"✓ {b.name}", f"pay:b:{b.id}:{year}:{month}:{p}")])
+        rows.append([(f"✓ {b.name}", f"pay:b:{b.id}:{year}:{month}:{p}:{period}")])
     for i in insts:
         p = period if i.frequency == "biweekly" else 0
-        rows.append([(f"✓ {i.name}", f"pay:i:{i.id}:{year}:{month}:{p}")])
+        rows.append([(f"✓ {i.name}", f"pay:i:{i.id}:{year}:{month}:{p}:{period}")])
 
     other = 2 if period == 1 else 1
     other_label = "16th–end ▸" if period == 1 else "◂ 1st–15th"

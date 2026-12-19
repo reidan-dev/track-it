@@ -3,6 +3,7 @@
 Kept separate from the dashboard router so the reminder scheduler can compute
 the same numbers without depending on the request layer.
 """
+from sqlalchemy.orm import selectinload
 from app.models.person import Person
 from app.models.loan import Loan
 from app.models.bill import Bill, BillPayment, BillParticipantSettlement
@@ -27,12 +28,15 @@ def participant_share(total, participants, participant_amounts, pid):
 
 
 def my_share(total, participants, participant_amounts):
-    """My (the user's) share of an amount."""
+    """My (the user's) share of an amount.
+    Empty participants => entirely mine; non-empty without Me => belongs to someone else (0)."""
     if not total:
         return 0.0
     parts = participants or []
-    if not parts or ME_ID not in parts:
+    if not parts:
         return float(total)
+    if ME_ID not in parts:
+        return 0.0
     return participant_share(total, parts, participant_amounts, ME_ID)
 
 
@@ -68,10 +72,12 @@ def effective_total(total, deductions):
 
 
 def my_effective_share(total, participants, participant_amounts, deductions):
-    """My cost after deductions: full remainder if the item isn't split with me."""
+    """My cost after deductions: full remainder if unsplit, 0 if owned solely by someone else."""
     parts = participants or []
-    if not parts or ME_ID not in parts:
+    if not parts:
         return effective_total(total, deductions)
+    if ME_ID not in parts:
+        return 0.0
     return effective_shares(total, parts, participant_amounts, deductions).get(ME_ID, 0.0)
 
 
@@ -234,30 +240,26 @@ def resolved_incomes(db, user, month, year, include_pending=False):
     return resolved
 
 
-def compute_people_balances(db, user, month, year, period=None):
+def compute_people_balances(db, user, month, year, period=None, prefetched=None):
     """Per-person balances for the given month — the single source of truth
     shared by the web dashboard and the Telegram bot.
 
-    Semantics:
-    - Loans: remaining balance, not period-bound.
-    - Fronted expenses (paid_by / payable_to someone else): I owe them the FULL
-      amount until is_paid; other participants owe me their shares regardless.
-    - Bills: participants' unsettled shares always owe me (flagged awaiting once
-      the bill is paid); I owe the payee the full amount only while unpaid.
-    - Installments: participants' unsettled shares, awaiting once the term's paid.
-    - `period` (1 or 2) filters period-bound items; loans always count.
-
-    Returns rows sorted by largest absolute net:
-    {person_id, name (display), full_name, nickname, emoji, color,
-     they_owe_me, i_owe_them, net, sources:[{type, label, amount, period,
-     direction, id, awaiting?, settle_period?, ...}]}
+    Optional `prefetched` dict lets callers (like dashboard summary) reuse already
+    fetched rows for this month instead of querying every table twice.
     """
-    people = db.query(Person).filter(Person.user_id == user.id).all()
+    pf = prefetched or {}
+    people = pf.get("people") if "people" in pf else db.query(Person).filter(Person.user_id == user.id).all()
     people_map = {p.id: p for p in people}
-    loans = db.query(Loan).filter(Loan.user_id == user.id, Loan.status == "active").all()
-    bills = active_bills(db, user, month, year)
-    installments = active_installments(db, user, month, year)
-    deds = deductions_map(db, user, month, year)
+    loans = (
+        pf["loans"]
+        if "loans" in pf
+        else db.query(Loan).options(selectinload(Loan.payments)).filter(
+            Loan.user_id == user.id, Loan.status == "active"
+        ).all()
+    )
+    bills = pf["bills"] if "bills" in pf else active_bills(db, user, month, year)
+    installments = pf["installments"] if "installments" in pf else active_installments(db, user, month, year)
+    deds = pf["deds"] if "deds" in pf else deductions_map(db, user, month, year)
 
     bal: dict[int, list] = {}
 
@@ -284,10 +286,16 @@ def compute_people_balances(db, user, month, year, period=None):
         _add(loan.person_id, direction, "loan", "Loan", remaining, None, id=loan.id)
 
     # 2. Bills this month
-    bill_payments = db.query(BillPayment).filter(
-        BillPayment.month == month, BillPayment.year == year,
-        BillPayment.bill_id.in_([b.id for b in bills]),
-    ).all() if bills else []
+    bill_payments = (
+        pf["bill_payments"]
+        if "bill_payments" in pf
+        else (
+            db.query(BillPayment).filter(
+                BillPayment.month == month, BillPayment.year == year,
+                BillPayment.bill_id.in_([b.id for b in bills]),
+            ).all() if bills else []
+        )
+    )
     bill_settled = {
         (s.bill_id, s.person_id, s.period)
         for s in db.query(BillParticipantSettlement).filter(
@@ -296,8 +304,11 @@ def compute_people_balances(db, user, month, year, period=None):
         ).all()
     } if bills else set()
 
-    def _bill_paid(bid, prd):
-        return any(bp.bill_id == bid and (prd is None or bp.period == prd) for bp in bill_payments)
+    def _bill_payment_row(bid, prd):
+        for bp in bill_payments:
+            if bp.bill_id == bid and (prd is None or bp.period == prd):
+                return bp
+        return None
 
     for bill in bills:
         parts = bill.participants or []
@@ -305,35 +316,41 @@ def compute_people_balances(db, user, month, year, period=None):
         split = len(non_me) > 0
         for prd in _relevant_periods(bill.frequency, bill.due_day, period):
             paid_check = prd if bill.frequency == "biweekly" else None
-            item_paid = _bill_paid(bill.id, paid_check)
+            bp_row = _bill_payment_row(bill.id, paid_check)
+            item_paid = bp_row is not None
+            bill_amt = bill.amount if bill.amount is not None else (bp_row.amount_paid if bp_row else None)
             settle_period = prd if bill.frequency == "biweekly" else None
             bill_deds = deds.get(("bill", bill.id, settle_period), [])
-            shares = effective_shares(bill.amount, parts, bill.participant_amounts, bill_deds)
-            ded_extra = deduction_source_extra(bill.amount, parts, bill.participant_amounts, bill_deds)
+            shares = effective_shares(bill_amt, parts, bill.participant_amounts, bill_deds)
+            ded_extra = deduction_source_extra(bill_amt, parts, bill.participant_amounts, bill_deds)
             for pid in non_me:
                 if (bill.id, pid, settle_period) in bill_settled:
                     continue
                 extra = dict(ded_extra, base_share=round(
-                    participant_share(bill.amount, parts, bill.participant_amounts, pid), 2)) if ded_extra else {}
+                    participant_share(bill_amt, parts, bill.participant_amounts, pid), 2)) if ded_extra else {}
                 _add(pid, "owed_to_me", "bill", bill.name, shares.get(pid), prd, split=split,
                      id=bill.id, settle_period=settle_period, awaiting=item_paid, **extra)
             if bill.payable_to and not item_paid:
-                extra = dict(ded_extra, base_share=round(float(bill.amount or 0), 2)) if ded_extra else {}
+                extra = dict(ded_extra, base_share=round(float(bill_amt or 0), 2)) if ded_extra else {}
                 _add(bill.payable_to, "i_owe", "bill", bill.name,
-                     effective_total(bill.amount, bill_deds), prd, split=split,
+                     effective_total(bill_amt, bill_deds), prd, split=split,
                      id=bill.id, settle_period=paid_check, **extra)
 
-    # 3. Installments this month
-    inst_payments = db.query(InstallmentPayment).filter(
-        InstallmentPayment.month == month, InstallmentPayment.year == year,
-        InstallmentPayment.installment_id.in_([i.id for i in installments]),
-    ).all() if installments else []
+    # 3. Installments this month (single query for full history, slice current month in Python)
     inst_payment_history = {}
+    inst_payments = []
     if installments:
-        for ip in db.query(InstallmentPayment).filter(
-            InstallmentPayment.installment_id.in_([i.id for i in installments]),
-        ).order_by(InstallmentPayment.year, InstallmentPayment.month, InstallmentPayment.period).all():
+        all_ip = (
+            pf["all_inst_payments"]
+            if "all_inst_payments" in pf
+            else db.query(InstallmentPayment).filter(
+                InstallmentPayment.installment_id.in_([i.id for i in installments]),
+            ).order_by(InstallmentPayment.year, InstallmentPayment.month, InstallmentPayment.period).all()
+        )
+        for ip in all_ip:
             inst_payment_history.setdefault(ip.installment_id, []).append(ip)
+            if ip.month == month and ip.year == year:
+                inst_payments.append(ip)
     inst_settled = {
         (s.installment_id, s.person_id, s.period)
         for s in db.query(InstallmentParticipantSettlement).filter(
@@ -379,9 +396,13 @@ def compute_people_balances(db, user, month, year, period=None):
                      id=inst.id, settle_period=paid_check, **extra)
 
     # 4. Expenses this month
-    expenses = db.query(Expense).filter(
-        Expense.user_id == user.id, Expense.month == month, Expense.year == year,
-    ).all()
+    expenses = (
+        pf["expenses"]
+        if "expenses" in pf
+        else db.query(Expense).filter(
+            Expense.user_id == user.id, Expense.month == month, Expense.year == year,
+        ).all()
+    )
     exp_settled = {
         (s.expense_id, s.person_id) for s in db.query(ExpenseParticipantSettlement).filter(
             ExpenseParticipantSettlement.expense_id.in_([e.id for e in expenses]),
@@ -418,7 +439,11 @@ def compute_people_balances(db, user, month, year, period=None):
 
     # 5. Shared incomes this month — a participant's share is a credit: it
     # makes them owe me less / me owe them more, so it's added as "i_owe".
-    incomes = resolved_incomes(db, user, month, year, include_pending=True)
+    incomes = (
+        pf["incomes_with_pending"]
+        if "incomes_with_pending" in pf
+        else resolved_incomes(db, user, month, year, include_pending=True)
+    )
     # Keyed by direction too: the same person can be both payable_from (owed_to_me)
     # and a participant (i_owe) on the same income, and settling one shouldn't settle the other.
     inc_settled = {
@@ -434,16 +459,16 @@ def compute_people_balances(db, user, month, year, period=None):
 
         pending = getattr(inc, "pending", False)
 
-        # payable_from: someone owes me this income's full amount until received.
+        inc_deds = item_deductions(deds, "income", inc.id)
+        # payable_from: someone owes me this income's net amount until settled.
         if inc.payable_from and inc.payable_from != ME_ID and (inc.id, inc.payable_from, "owed_to_me") not in inc_settled:
-            _add(inc.payable_from, "owed_to_me", "income", inc.source, inc.amount, inc.period,
+            _add(inc.payable_from, "owed_to_me", "income", inc.source, effective_total(inc.amount, inc_deds), inc.period,
                  id=inc.id, earned_by=inc.earned_by, pending=pending)
 
         parts = inc.participants or []
         non_me = [p for p in parts if p != ME_ID]
         if not non_me:
             continue
-        inc_deds = item_deductions(deds, "income", inc.id)
         shares = effective_shares(inc.amount, parts, inc.participant_amounts, inc_deds)
         ded_extra = deduction_source_extra(inc.amount, parts, inc.participant_amounts, inc_deds)
         for pid in non_me:

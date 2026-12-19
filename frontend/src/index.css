@@ -207,8 +207,10 @@
   .no-scrollbar::-webkit-scrollbar { display: none; }
 }
 
-* {
-  transition: background-color 0.2s ease, border-color 0.2s ease;
+/* Only animate theme surface changes on body/cards/navs — avoids tracking
+   transitions on thousands of SVG/chart/list nodes via `*`. */
+body {
+  transition: background-color 0.2s ease, color 0.15s ease;
 }
 
 /* Bottom-sheet slide-up animation (mobile modals) */

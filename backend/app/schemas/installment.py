@@ -27,12 +27,15 @@ class InstallmentUpdate(BaseModel):
     installment_amount: Optional[Decimal] = None
     total_terms: Optional[int] = None
     terms_paid: Optional[int] = None
+    start_month: Optional[int] = None
+    start_year: Optional[int] = None
     due_day: Optional[str] = None
     frequency: Optional[str] = None
     participants: Optional[list[int]] = None
     participant_amounts: Optional[dict] = None
     payment_method: Optional[str] = None
     payable_to: Optional[int] = None
+    status: Optional[str] = None
     notes: Optional[str] = None
 
 

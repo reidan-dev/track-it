@@ -8,8 +8,7 @@ import { Modal } from '@/components/shared/Modal'
 import { ConfirmDialog } from '@/components/shared/ConfirmDialog'
 import { cn, formatCurrency } from '@/lib/utils'
 import { Plus, Trash2, Pencil, Star } from 'lucide-react'
-import Picker from '@emoji-mart/react'
-import data from '@emoji-mart/data'
+import { LazyEmojiPicker } from '@/components/shared/LazyEmojiPicker'
 import { HexColorPicker, HexColorInput } from 'react-colorful'
 import { SkeletonList } from '@/components/shared/Loading'
 
@@ -45,8 +44,8 @@ function EmojiPicker({ value, onChange }) {
       </button>
       {value && <button type="button" onClick={() => onChange('')} className="ml-2 text-xs text-muted-foreground hover:text-foreground">clear</button>}
       {open && (
-        <div className="absolute z-50 top-full mt-1 left-0">
-          <Picker data={data} onEmojiSelect={e => { onChange(e.native); setOpen(false) }} previewPosition="none" skinTonePosition="none" theme="auto" />
+        <div className="mt-2">
+          <LazyEmojiPicker onEmojiSelect={e => { onChange(e.native); setOpen(false) }} previewPosition="none" skinTonePosition="none" theme="auto" />
         </div>
       )}
     </div>
@@ -76,7 +75,7 @@ function ColorPicker({ value, onChange }) {
         </button>
       </div>
       {open && (
-        <div className="absolute z-50 top-full mt-1 left-0 bg-card border border-border rounded-lg shadow-lg p-3 space-y-2" ref={ref}>
+        <div className="mt-2 bg-card border border-border rounded-lg shadow-md p-3 space-y-2 inline-block">
           <HexColorPicker color={value} onChange={onChange} style={{ width: '200px' }} />
           <HexColorInput color={value} onChange={onChange} prefixed
             className="flex h-8 w-full rounded-md border border-input bg-background px-2 text-sm font-mono focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring" />
@@ -98,7 +97,12 @@ export default function PaymentMethods({ embedded = false }) {
     queryFn: () => getPaymentMethods().then(r => r.data),
   })
 
-  const invalidate = () => qc.invalidateQueries({ queryKey: ['payment-methods'] })
+  const invalidate = () => {
+    qc.invalidateQueries({ queryKey: ['payment-methods'] })
+    qc.invalidateQueries({ queryKey: ['expenses'] })
+    qc.invalidateQueries({ queryKey: ['bills'] })
+    qc.invalidateQueries({ queryKey: ['installments'] })
+  }
   const addMutation = useMutation({ mutationFn: createPaymentMethod, onSuccess: () => { invalidate(); closeForm() } })
   const editMutation = useMutation({ mutationFn: ({ id, data }) => updatePaymentMethod(id, data), onSuccess: () => { invalidate(); closeForm() } })
   const delMutation = useMutation({ mutationFn: deletePaymentMethod, onSuccess: invalidate })
@@ -116,8 +120,12 @@ export default function PaymentMethods({ embedded = false }) {
     const { balance, ...rest } = form
     const editing = editingId ? methods.find(m => m.id === editingId) : null
     const data = { ...rest }
-    // Only send balance when it actually changed — sending re-anchors "as of now".
-    if (balance !== '' && parseFloat(balance) !== (editing?.balance ?? null)) data.balance = parseFloat(balance)
+    // Allow setting a balance, updating it, or clearing an existing balance back to null.
+    if (balance === '') {
+      if (editing?.balance != null) data.balance = null
+    } else if (parseFloat(balance) !== (editing?.balance ?? null)) {
+      data.balance = parseFloat(balance)
+    }
     if (editingId) editMutation.mutate({ id: editingId, data })
     else addMutation.mutate(data)
   }

@@ -45,25 +45,27 @@ def propagate_paid(db: Session, user_id: int, row: SharedTrackerRow, entry: Shar
         if bill is None:
             bill = Bill(
                 user_id=user_id, name=row.label, due_day=row.due_day, category=row.label,
-                frequency="biweekly" if entry.period is not None else "monthly",
+                frequency="monthly",
                 start_month=entry.month, start_year=entry.year,
                 participants=entry.participants or [0], participant_amounts=entry.participant_amounts or {},
             )
             db.add(bill)
             db.flush()
             row.linked_master_id = bill.id
-        payment = db.query(BillPayment).filter(
+        pay_period = entry.period if bill.frequency == "biweekly" else None
+        q = db.query(BillPayment).filter(
             BillPayment.bill_id == row.linked_master_id,
             BillPayment.month == entry.month,
             BillPayment.year == entry.year,
-            BillPayment.period == entry.period,
-        ).first()
+        )
+        q = q.filter(BillPayment.period == pay_period) if pay_period is not None else q.filter(BillPayment.period.is_(None))
+        payment = q.first()
         if payment:
             payment.amount_paid = entry.amount
         else:
             payment = BillPayment(
                 bill_id=row.linked_master_id, month=entry.month, year=entry.year,
-                period=entry.period, amount_paid=entry.amount,
+                period=pay_period, amount_paid=entry.amount,
             )
             db.add(payment)
         db.flush()
@@ -74,17 +76,20 @@ def propagate_paid(db: Session, user_id: int, row: SharedTrackerRow, entry: Shar
             raise HTTPException(status_code=400, detail="Set the number of terms before marking an installment row paid")
         inst = db.query(Installment).filter(Installment.id == row.linked_master_id).first() if row.linked_master_id else None
         if inst is None:
+            default_due = "16" if entry.period == 2 else "1"
             inst = Installment(
                 user_id=user_id, name=row.label, installment_amount=entry.amount or 0,
-                total_terms=row.total_terms, frequency="biweekly" if entry.period is not None else "monthly",
+                total_terms=row.total_terms, frequency="monthly",
+                due_day=str(row.due_day) if row.due_day else default_due,
                 start_month=entry.month, start_year=entry.year,
                 participants=entry.participants or [0], participant_amounts=entry.participant_amounts or {},
             )
             db.add(inst)
             db.flush()
             row.linked_master_id = inst.id
+        pay_period = entry.period if inst.frequency == "biweekly" else None
         payment = InstallmentPayment(
-            installment_id=row.linked_master_id, month=entry.month, year=entry.year, period=entry.period,
+            installment_id=row.linked_master_id, month=entry.month, year=entry.year, period=pay_period,
         )
         db.add(payment)
         inst.terms_paid += 1
@@ -133,7 +138,8 @@ def sync_paid(db: Session, entry: SharedTrackerEntry) -> None:
     if entry.linked_record_type == "income":
         income = db.query(Income).filter(Income.id == entry.linked_record_id).first()
         if income:
-            income.amount = entry.amount
+            if entry.amount is not None:
+                income.amount = entry.amount
             income.payable_from = entry.held_by
             income.period = entry.period or 1
             income.participants = entry.participants or []
@@ -141,7 +147,8 @@ def sync_paid(db: Session, entry: SharedTrackerEntry) -> None:
     elif entry.linked_record_type == "expense":
         expense = db.query(Expense).filter(Expense.id == entry.linked_record_id).first()
         if expense:
-            expense.amount = entry.amount
+            if entry.amount is not None:
+                expense.amount = entry.amount
             expense.period = entry.period or 1
             expense.participants = entry.participants or [0]
             expense.participant_amounts = entry.participant_amounts or {}

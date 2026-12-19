@@ -80,6 +80,32 @@ export function resolveAccent(value) {
   return LEGACY_PALETTES[value] || null
 }
 
+const THEME_COLORS = {
+  light: '#f5f7f9',
+  dark: '#070a13',
+  midnight: '#0c0f19',
+  slate: '#161e27',
+  nord: '#2e3440',
+  forest: '#0e1a14',
+  ocean: '#0a171f',
+  dracula: '#282a36',
+  rosepine: '#1d1b2c',
+  sepia: '#f4efe6',
+  solarized: '#fdf6e3',
+  mono: '#fafafa',
+}
+
+function syncThemeColorMeta(theme) {
+  const meta = document.getElementById('meta-theme-color') || document.querySelector('meta[name="theme-color"]')
+  if (!meta) return
+  let color = THEME_COLORS[theme]
+  if (!color) {
+    const isDark = document.documentElement.classList.contains('dark')
+    color = isDark ? THEME_COLORS.dark : THEME_COLORS.light
+  }
+  meta.setAttribute('content', color)
+}
+
 export function applyTheme(theme) {
   const el = document.documentElement
   el.classList.remove('dark', ...SKIN_CLASSES)
@@ -93,6 +119,7 @@ export function applyTheme(theme) {
   }
   // 'light' => no class (the :root defaults)
   localStorage.setItem('theme', theme)
+  syncThemeColorMeta(theme)
 }
 
 export function applyAccent(value) {

@@ -1,6 +1,7 @@
 import secrets
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
 from sqlalchemy import and_, or_
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 from app.database import get_db
 from app.auth import get_current_user
@@ -18,36 +19,57 @@ router = APIRouter(prefix="/shared-tracker", tags=["shared-tracker"])
 public_router = APIRouter(prefix="/public/shared-tracker", tags=["shared-tracker"])
 
 
-def _resolve_holders(db: Session, user_id: int, ids: list[int]) -> list[dict]:
-    """allowed_holders ids resolved to display names, scoped to this user."""
+def _resolve_holders(people_map: dict[int, Person], ids: list[int]) -> list[dict]:
+    """allowed_holders ids resolved to display names from a pre-loaded map."""
     if not ids:
         return []
-    people = {p.id: p for p in db.query(Person).filter(Person.id.in_(ids), Person.user_id == user_id).all()}
-    return [{"id": pid, "name": people[pid].nickname or people[pid].name} for pid in ids if pid in people]
+    return [{"id": pid, "name": people_map[pid].nickname or people_map[pid].name} for pid in ids if pid in people_map]
 
 
 def _month_view(db: Session, user_id: int, month: int, year: int) -> list[SharedTrackerRowOut]:
-    """Rows for this month, auto-creating entries (amount and held_by carried
-    from the most recent prior month, state reset to unpaid) wherever one
-    doesn't exist yet."""
+    """Rows for this month, batch-loaded in ~3 queries instead of 3N.
+    Auto-creates entries (carrying amount/held_by/period/split from the most
+    recent prior month, state reset to unpaid) in one bulk commit."""
     rows = db.query(SharedTrackerRow).filter(SharedTrackerRow.user_id == user_id).order_by(SharedTrackerRow.id).all()
-    out = []
-    for row in rows:
-        entry = db.query(SharedTrackerEntry).filter(
-            SharedTrackerEntry.row_id == row.id,
-            SharedTrackerEntry.month == month,
-            SharedTrackerEntry.year == year,
-        ).first()
-        if not entry:
-            prev = db.query(SharedTrackerEntry).filter(
-                SharedTrackerEntry.row_id == row.id,
-                or_(
-                    SharedTrackerEntry.year < year,
-                    and_(SharedTrackerEntry.year == year, SharedTrackerEntry.month < month),
-                ),
-            ).order_by(SharedTrackerEntry.year.desc(), SharedTrackerEntry.month.desc()).first()
+    if not rows:
+        return []
+
+    row_ids = [r.id for r in rows]
+    # Batch-load people once for all rows
+    all_holder_ids = {pid for r in rows for pid in (r.allowed_holders or [])}
+    people_map = (
+        {p.id: p for p in db.query(Person).filter(Person.id.in_(all_holder_ids), Person.user_id == user_id).all()}
+        if all_holder_ids else {}
+    )
+
+    # Batch-load current month's entries
+    existing_entries = db.query(SharedTrackerEntry).filter(
+        SharedTrackerEntry.row_id.in_(row_ids),
+        SharedTrackerEntry.month == month,
+        SharedTrackerEntry.year == year,
+    ).all()
+    entry_by_row = {e.row_id: e for e in existing_entries}
+
+    missing_row_ids = [rid for rid in row_ids if rid not in entry_by_row]
+    if missing_row_ids:
+        # Batch-load most recent prior entry for all missing rows in 1 query
+        prior_rows = db.query(SharedTrackerEntry).filter(
+            SharedTrackerEntry.row_id.in_(missing_row_ids),
+            or_(
+                SharedTrackerEntry.year < year,
+                and_(SharedTrackerEntry.year == year, SharedTrackerEntry.month < month),
+            ),
+        ).order_by(SharedTrackerEntry.year.desc(), SharedTrackerEntry.month.desc()).all()
+        latest_prior: dict[int, SharedTrackerEntry] = {}
+        for pe in prior_rows:
+            if pe.row_id not in latest_prior:
+                latest_prior[pe.row_id] = pe
+
+        new_entries = []
+        for rid in missing_row_ids:
+            prev = latest_prior.get(rid)
             entry = SharedTrackerEntry(
-                row_id=row.id, month=month, year=year,
+                row_id=rid, month=month, year=year,
                 amount=prev.amount if prev else None,
                 held_by=prev.held_by if prev else None,
                 period=prev.period if prev else None,
@@ -56,12 +78,30 @@ def _month_view(db: Session, user_id: int, month: int, year: int) -> list[Shared
                 state="unpaid",
             )
             db.add(entry)
+            new_entries.append(entry)
+        try:
             db.commit()
-            db.refresh(entry)
+            for entry in new_entries:
+                entry_by_row[entry.row_id] = entry
+        except IntegrityError:
+            # Concurrent request inserted one or more of these entries simultaneously
+            db.rollback()
+            refetched = db.query(SharedTrackerEntry).filter(
+                SharedTrackerEntry.row_id.in_(row_ids),
+                SharedTrackerEntry.month == month,
+                SharedTrackerEntry.year == year,
+            ).all()
+            entry_by_row = {e.row_id: e for e in refetched}
+
+    out = []
+    for row in rows:
+        entry = entry_by_row.get(row.id)
+        if not entry:
+            continue
         allowed = row.allowed_holders or []
         out.append(SharedTrackerRowOut(
             id=row.id, label=row.label, allowed_holders=allowed,
-            holders=_resolve_holders(db, user_id, allowed), entry=entry,
+            holders=_resolve_holders(people_map, allowed), entry=entry,
             row_type=row.row_type, due_day=row.due_day, total_terms=row.total_terms,
             linked_master_id=row.linked_master_id,
         ))
@@ -75,24 +115,26 @@ def _user_by_token(token: str, db: Session) -> User:
     return user
 
 
-def _notify_viewer_change(db: Session, user: User, row: SharedTrackerRow, entry: SharedTrackerEntry, before: dict, fields: dict) -> None:
+def _build_viewer_notification(db: Session, user: User, row: SharedTrackerRow, entry: SharedTrackerEntry, before: dict, fields: dict):
     settings = db.query(UserSettings).filter(UserSettings.user_id == user.id).first()
     if not (settings and settings.telegram_enabled and settings.telegram_bot_token and settings.telegram_chat_id):
-        return
+        return None
     changes = []
     if "amount" in fields:
-        changes.append(f"Amount: {_fmt(before['amount'], user.currency)} → {_fmt(entry.amount, user.currency)}")
-    if "state" in fields:
+        changes.append(f"Amount: {_fmt(before.get('amount'), user.currency)} → {_fmt(entry.amount, user.currency)}")
+    if "state" in fields and entry.state:
         changes.append(f"Marked {entry.state.capitalize()}")
     if "notes" in fields:
         changes.append("Notes updated")
     if "held_by" in fields:
-        holders = {h["id"]: h["name"] for h in _resolve_holders(db, user.id, row.allowed_holders or [])}
+        ids = row.allowed_holders or []
+        people_map = {p.id: p for p in db.query(Person).filter(Person.id.in_(ids), Person.user_id == user.id).all()} if ids else {}
+        holders = {h["id"]: h["name"] for h in _resolve_holders(people_map, ids)}
         changes.append(f"Held by: {holders.get(entry.held_by, '— none —')}")
     if not changes:
-        return
+        return None
     text = f"\U0001f4dd Viewer updated ‘{row.label}’\n" + "\n".join(changes)
-    send_telegram(settings.telegram_bot_token, settings.telegram_chat_id, text)
+    return (settings.telegram_bot_token, settings.telegram_chat_id, text)
 
 
 def _update_entry(entry_id: int, data: SharedTrackerEntryUpdate, user_id: int, db: Session, allow_split: bool = True) -> SharedTrackerEntry:
@@ -107,9 +149,9 @@ def _update_entry(entry_id: int, data: SharedTrackerEntryUpdate, user_id: int, d
         raise HTTPException(status_code=404, detail="Entry not found")
     row = db.query(SharedTrackerRow).filter(SharedTrackerRow.id == entry.row_id).with_for_update().first()
     fields = data.model_dump(exclude_unset=True)
+    if fields.get("state") is None and "state" in fields:
+        fields.pop("state", None)
     if not allow_split:
-        # The distribute-among split is editor-only; a public share-link viewer can
-        # trigger propagation (toggle Paid) but never rewrite who it's split between.
         fields.pop("participants", None)
         fields.pop("participant_amounts", None)
     if fields.get("held_by") is not None:
@@ -121,9 +163,6 @@ def _update_entry(entry_id: int, data: SharedTrackerEntryUpdate, user_id: int, d
             raise HTTPException(status_code=400, detail="participants must be people on this account (or 0 for Me)")
     for field, value in fields.items():
         setattr(entry, field, value)
-    # Paid rows always propagate. Unpaid income rows also propagate once a holder
-    # is picked, so money someone's already holding shows up in the balance summary
-    # before it's formally marked paid.
     should_link = entry.state == "paid" or (row.row_type == "income" and entry.held_by is not None)
     try:
         if should_link and entry.linked_record_id is None:
@@ -206,6 +245,10 @@ def delete_row(
     row = db.query(SharedTrackerRow).filter(SharedTrackerRow.id == row_id, SharedTrackerRow.user_id == current_user.id).first()
     if not row:
         raise HTTPException(status_code=404, detail="Row not found")
+    # Reverse any propagated records before deleting the row so nothing is orphaned
+    for entry in list(row.entries):
+        if entry.linked_record_id is not None:
+            reverse_paid(db, row, entry)
     db.delete(row)
     db.commit()
 
@@ -226,7 +269,7 @@ def get_share_link(
     db: Session = Depends(get_db),
 ):
     if not current_user.share_token:
-        current_user.share_token = secrets.token_urlsafe(9)  # ~12 chars, still ~72 bits of entropy
+        current_user.share_token = secrets.token_urlsafe(9)
         db.commit()
     return {"token": current_user.share_token}
 
@@ -249,6 +292,7 @@ def public_update_entry(
     token: str,
     entry_id: int,
     data: SharedTrackerEntryUpdate,
+    background_tasks: BackgroundTasks,
     db: Session = Depends(get_db),
 ):
     user = _user_by_token(token, db)
@@ -257,5 +301,7 @@ def public_update_entry(
     before = {"amount": before_entry.amount} if before_entry else {}
     entry = _update_entry(entry_id, data, user.id, db, allow_split=False)
     row = db.query(SharedTrackerRow).filter(SharedTrackerRow.id == entry.row_id).first()
-    _notify_viewer_change(db, user, row, entry, before, fields)
+    notif = _build_viewer_notification(db, user, row, entry, before, fields)
+    if notif:
+        background_tasks.add_task(send_telegram, notif[0], notif[1], notif[2])
     return entry

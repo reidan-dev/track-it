@@ -44,16 +44,23 @@ def _unpaid_bills_for_period(db, user, month, year, period):
     ).all()
     if not bills:
         return []
-    paid_ids = {
-        bp.bill_id for bp in db.query(BillPayment).filter(
-            BillPayment.month == month, BillPayment.year == year,
-            BillPayment.bill_id.in_([b.id for b in bills]),
-        ).all()
-    }
-    out = [
-        b for b in bills
-        if period_of(b.due_day) == period and b.id not in paid_ids and i_am_participant(b.participants)
-    ]
+    pays = db.query(BillPayment).filter(
+        BillPayment.month == month, BillPayment.year == year,
+        BillPayment.bill_id.in_([b.id for b in bills]),
+    ).all()
+
+    def _is_paid(bid, prd):
+        return any(bp.bill_id == bid and (prd is None or bp.period == prd) for bp in pays)
+
+    out = []
+    for b in bills:
+        if not i_am_participant(b.participants):
+            continue
+        if b.frequency == "biweekly":
+            if not _is_paid(b.id, period):
+                out.append(b)
+        elif period_of(b.due_day) == period and not _is_paid(b.id, None):
+            out.append(b)
     out.sort(key=lambda b: b.due_day)
     return out
 
@@ -313,3 +320,11 @@ def start_scheduler():
     )
     _scheduler.start()
     logger.info("Reminder scheduler started")
+
+
+def stop_scheduler():
+    global _scheduler
+    if _scheduler is not None:
+        _scheduler.shutdown(wait=False)
+        _scheduler = None
+        logger.info("Reminder scheduler stopped")

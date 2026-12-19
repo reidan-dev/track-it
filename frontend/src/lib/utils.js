@@ -13,18 +13,54 @@ export const CURRENCY_SYMBOLS = {
   SGD: 'S$',
 }
 
-// The account's chosen currency, applied once settings load (see App.jsx).
-// shortcut: a module-level global instead of threading currency through every
-// formatCurrency call site; fine since this app shows one currency at a time
-// for the whole account, not per-entry — upgrade to context if that changes.
-let globalCurrency = 'PHP'
+let globalCurrency = localStorage.getItem('trackit-currency') || 'PHP'
+const currencyListeners = new Set()
+
+export function getGlobalCurrency() {
+  return globalCurrency
+}
+
 export function setGlobalCurrency(currency) {
-  globalCurrency = currency || 'PHP'
+  const next = currency || 'PHP'
+  if (next === globalCurrency) return
+  globalCurrency = next
+  try { localStorage.setItem('trackit-currency', next) } catch {}
+  currencyListeners.forEach((fn) => fn(next))
+}
+
+export function subscribeCurrency(fn) {
+  currencyListeners.add(fn)
+  return () => currencyListeners.delete(fn)
 }
 
 export function formatCurrency(amount, currency = globalCurrency) {
   const symbol = CURRENCY_SYMBOLS[currency] || currency
-  return `${symbol}${Number(amount).toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+  const num = Number(amount)
+  if (!Number.isFinite(num)) return `${symbol}0.00`
+  const neg = num < 0
+  const formatted = Math.abs(num).toLocaleString('en-PH', {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  })
+  return `${neg ? '−' : ''}${symbol}${formatted}`
+}
+
+/** Local YYYY-MM-DD (avoids UTC day shift near midnight). */
+export function todayISO(d = new Date()) {
+  const y = d.getFullYear()
+  const m = String(d.getMonth() + 1).padStart(2, '0')
+  const day = String(d.getDate()).padStart(2, '0')
+  return `${y}-${m}-${day}`
+}
+
+/** Parse "YYYY-MM-DD" as a local Date (avoids UTC midnight shift in negative offsets). */
+export function parseLocalDate(isoStr) {
+  if (!isoStr) return new Date()
+  const parts = String(isoStr).slice(0, 10).split('-').map(Number)
+  if (parts.length === 3 && parts.every(Number.isFinite)) {
+    return new Date(parts[0], parts[1] - 1, parts[2])
+  }
+  return new Date(isoStr)
 }
 
 export function getBillingPeriod(day) {

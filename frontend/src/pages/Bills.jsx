@@ -1,20 +1,18 @@
 import { useState } from 'react'
-import { HelpTip } from '@/components/shared/HelpTip'
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { getBills, createBill, updateBill, deleteBill, payBill, unpayBill, settleBillParticipant, unsettleBillParticipant } from '@/api/bills'
 import { getPeople } from '@/api/people'
 import { Card, CardContent } from '@/components/shared/Card'
 import { Button } from '@/components/shared/Button'
 import { Input, Label, Select, Textarea } from '@/components/shared/Input'
-import { Badge } from '@/components/shared/Badge'
 import { Modal } from '@/components/shared/Modal'
 import { ConfirmDialog } from '@/components/shared/ConfirmDialog'
-import { formatCurrency, getBillingPeriod } from '@/lib/utils'
+import { PageHeader } from '@/components/shared/PageHeader'
+import { formatCurrency, getBillingPeriod, cn } from '@/lib/utils'
 import { PaymentMethodSelect, PaymentMethodBadge } from '@/components/shared/PaymentMethodSelect'
 import { ParticipantsEditor, ME_ID } from '@/components/shared/ParticipantsEditor'
 import { SplitTracker } from '@/components/shared/SplitTracker'
-import { Plus, Trash2, CheckCircle, Circle, Pencil, ChevronDown, ChevronUp, Users } from 'lucide-react'
-import { cn } from '@/lib/utils'
+import { Plus, Trash2, Pencil, ChevronDown, ChevronUp, Users } from 'lucide-react'
 import { useOptimistic, tempId } from '@/lib/optimistic'
 import { usePeriod } from '@/contexts/PeriodContext'
 import { SkeletonList } from '@/components/shared/Loading'
@@ -33,6 +31,126 @@ const EMPTY_FORM = {
   name: '', amount: '', due_day: '1', due_day_2: '16', frequency: 'monthly',
   category: 'Utilities', is_recurring: true, notes: '',
   payment_method: '', payable_to: '', participants: [ME_ID], participant_amounts: {},
+}
+
+function BillCard({
+  bill, open, onToggleOpen, month, year, people, allDeductions,
+  isFullyPaid, othersOf, billStatus, setBillStatus, toggleShareBill, settleMutation, openEdit, onConfirmDelete,
+}) {
+  const biweekly = bill.frequency === 'biweekly'
+  const paid = isFullyPaid(bill)
+  const parts = bill.participants || []
+  const hasSplit = parts.length > 1
+  const payee = bill.payable_to ? people.find(p => p.id === bill.payable_to) : null
+  const involved = involvedPeople(bill)
+  const own = ownershipOf(bill, people)
+  const deductions = deductionsFor(allDeductions, 'bill', bill.id)
+  const remainingBill = remainingAmount(bill.amount, deductions)
+  const paidPeriods = biweekly
+    ? [1, 2].filter(per => (bill.payments || []).some(p => p.period === per && p.month === month && p.year === year))
+    : (paid ? [null] : [])
+  const awaiting = own?.tier === 'owner' ? 0 : awaitingAmount(bill, bill.amount, month, year, paidPeriods, deductions)
+  const avatarProps = {
+    ids: involved.ids, people, roles: involved.roles, title: 'Involved',
+    ...(hasSplit && !biweekly ? { settleableIds: parts, settledIds: [...settledPersonIds(bill, month, year, null)], onToggleSettled: (pid) => toggleShareBill(bill, pid) } : {}),
+  }
+  return (
+    <Card className="relative overflow-hidden">
+      <OwnershipStripe ownership={own} />
+      <div className="flex items-center gap-3 px-3 py-2.5 pl-4">
+        {biweekly ? (
+          <div className="flex gap-2 shrink-0">
+            {[1, 2].map(per => {
+              const pPaid = (bill.payments || []).some(x => x.period === per && x.month === month && x.year === year)
+              return (
+                <div key={per} className="flex flex-col items-center gap-0.5">
+                  <StatusSelect value={billStatus(bill, pPaid, per)}
+                    options={othersOf(bill).length > 0 ? ['unpaid', 'paid', 'covered'] : ['unpaid', 'saved', 'paid']}
+                    onChange={(target) => setBillStatus(bill, pPaid, per, target)} />
+                  <span className="text-[10px] text-muted-foreground">{per === 1 ? '1–15' : '16+'}</span>
+                </div>
+              )
+            })}
+          </div>
+        ) : (
+          <StatusSelect
+            className="shrink-0"
+            value={billStatus(bill, paid, null)}
+            options={othersOf(bill).length > 0 ? ['unpaid', 'paid', 'covered'] : ['unpaid', 'saved', 'paid']}
+            onChange={(target) => setBillStatus(bill, paid, null, target)}
+          />
+        )}
+
+        <button onClick={onToggleOpen} className="flex-1 min-w-0 text-left">
+          <div className="flex items-center gap-1.5">
+            <span className={cn('font-medium text-sm truncate', paid && 'text-muted-foreground')}>{bill.name}</span>
+            <OwnerChip ownership={own} />
+            {involved.ids.length > 0 && <PersonAvatars {...avatarProps} />}
+            {hasSplit && <Users className="w-3 h-3 text-muted-foreground shrink-0" />}
+          </div>
+          <div className="flex items-center gap-1.5 flex-wrap">
+            <p className="text-xs text-muted-foreground truncate">
+              {bill.category}
+              {biweekly ? ' · biweekly' : ` · due ${bill.due_day}`}
+              {bill.is_recurring && ' · recurring'}
+            </p>
+            <AwaitingChip amount={awaiting} />
+          </div>
+        </button>
+
+        <span className={cn('text-sm font-semibold tabular-nums shrink-0 text-right', paid && 'text-muted-foreground line-through')}>
+          {bill.amount != null
+            ? biweekly ? `${formatCurrency(bill.amount)}×2` : formatCurrency(deductions.length ? remainingBill : bill.amount)
+            : <span className="text-muted-foreground text-xs font-normal">variable</span>
+          }
+          {!biweekly && deductions.length > 0 && (
+            <span className="block text-[10px] text-muted-foreground font-normal line-through">{formatCurrency(bill.amount)}</span>
+          )}
+        </span>
+
+        <button onClick={onToggleOpen} className="shrink-0 text-muted-foreground hover:text-foreground">
+          {open ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
+        </button>
+      </div>
+
+      {open && (
+        <div className="border-t border-border px-3 py-2.5 space-y-2">
+          {(bill.payment_method || payee) && (
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
+              {bill.payment_method && <PaymentMethodBadge value={bill.payment_method} />}
+              {payee && <span>Payable to <span className="font-medium text-foreground">{payee.nickname || payee.name}</span></span>}
+            </div>
+          )}
+          {bill.notes && <p className="text-xs text-muted-foreground">{bill.notes}</p>}
+          {bill.amount != null && <DeductionsPanel
+            itemType="bill"
+            itemId={bill.id}
+            amount={bill.amount}
+            participants={parts}
+            people={people}
+            month={month}
+            year={year}
+            deductions={deductions}
+          />}
+          <SplitTracker
+            entry={bill}
+            amount={bill.amount}
+            people={people}
+            month={month}
+            year={year}
+            deductions={deductions}
+            onToggle={(personId, period, settled) => period == null
+              ? toggleShareBill(bill, personId)
+              : settleMutation.mutate({ id: bill.id, personId, period, settled })}
+          />
+          <div className="flex justify-end gap-1.5 pt-0.5">
+            <button onClick={e => openEdit(e, bill)} className="flex items-center gap-1 text-xs px-2 py-1 text-muted-foreground hover:text-foreground rounded hover:bg-accent"><Pencil className="w-3.5 h-3.5" />Edit</button>
+            <button onClick={() => onConfirmDelete(bill)} className="flex items-center gap-1 text-xs px-2 py-1 text-muted-foreground hover:text-destructive rounded hover:bg-accent"><Trash2 className="w-3.5 h-3.5" />Delete</button>
+          </div>
+        </div>
+      )}
+    </Card>
+  )
 }
 
 export default function Bills() {
@@ -58,24 +176,30 @@ export default function Bills() {
 
   const newBillRow = (data) => ({ id: tempId(), payments: [], settlements: [], participants: [], participant_amounts: {}, ...data })
 
+  const also = [['dashboard'], ['dashboard-trends'], ['calendar']]
+
   const addMutation = useOptimistic(qc, ['bills'], {
     mutationFn: createBill,
     apply: (bills, data) => [...bills, newBillRow(data)],
     onSuccess: () => closeForm(),
+    also,
   })
   const addBiweeklyMutation = useOptimistic(qc, ['bills'], {
     mutationFn: ({ p1, p2 }) => Promise.all([createBill(p1), createBill(p2)]),
     apply: (bills, { p1, p2 }) => [...bills, newBillRow(p1), newBillRow(p2)],
     onSuccess: () => closeForm(),
+    also,
   })
   const editMutation = useOptimistic(qc, ['bills'], {
     mutationFn: ({ id, data }) => updateBill(id, data),
     apply: (bills, { id, data }) => bills.map(b => (b.id === id ? { ...b, ...data } : b)),
     onSuccess: () => closeForm(),
+    also,
   })
   const delMutation = useOptimistic(qc, ['bills'], {
     mutationFn: deleteBill,
     apply: (bills, id) => bills.filter(b => b.id !== id),
+    also,
   })
   const payMutation = useOptimistic(qc, ['bills'], {
     mutationFn: ({ id, period, amount }) => payBill(id, MONTH, YEAR, { period, amount }),
@@ -83,6 +207,7 @@ export default function Bills() {
       ...b,
       payments: [...(b.payments || []), { id: tempId(), bill_id: id, month: MONTH, year: YEAR, period: period ?? null, amount_paid: amount ?? null }],
     } : b)),
+    also,
   })
   const unpayMutation = useOptimistic(qc, ['bills'], {
     mutationFn: ({ id, period }) => unpayBill(id, MONTH, YEAR, { period }),
@@ -90,6 +215,7 @@ export default function Bills() {
       ...b,
       payments: (b.payments || []).filter(p => !(p.month === MONTH && p.year === YEAR && (p.period ?? null) === (period ?? null))),
     } : b)),
+    also,
   })
   const settleMutation = useOptimistic(qc, ['bills'], {
     mutationFn: ({ id, personId, period, settled }) =>
@@ -102,6 +228,7 @@ export default function Bills() {
         ? (b.settlements || []).filter(s => !(s.person_id === personId && s.month === MONTH && s.year === YEAR && (s.period ?? null) === (period ?? null)))
         : [...(b.settlements || []), { id: tempId(), bill_id: id, person_id: personId, month: MONTH, year: YEAR, period: period ?? null }],
     } : b)),
+    also,
   })
 
   const savedKey = ['saved-marks', MONTH, YEAR]
@@ -140,17 +267,18 @@ export default function Bills() {
   }
   const setBillStatus = (bill, paidFlag, period, target) => {
     const hasOthers = othersOf(bill).length > 0
+    const currentlySaved = !hasOthers && isSaved(allSaved, 'bill', bill.id, period)
     if (target === 'unpaid') {
       if (paidFlag) unpayMutation.mutate({ id: bill.id, period })
-      if (!hasOthers) unmarkSavedMutation.mutate({ itemId: bill.id, period })
+      if (currentlySaved) unmarkSavedMutation.mutate({ itemId: bill.id, period })
       return
     }
     if (target === 'saved') {
-      if (!paidFlag) markSavedMutation.mutate({ itemId: bill.id, period })
+      if (!paidFlag && !currentlySaved) markSavedMutation.mutate({ itemId: bill.id, period })
       return
     }
     if (!paidFlag) payMutation.mutate({ id: bill.id, period })
-    if (!hasOthers) unmarkSavedMutation.mutate({ itemId: bill.id, period })
+    if (currentlySaved) unmarkSavedMutation.mutate({ itemId: bill.id, period })
     if (target === 'paid') {
       unsettledOthers(bill, period).forEach(pid =>
         settleMutation.mutate({ id: bill.id, personId: pid, period, settled: false }))
@@ -211,144 +339,44 @@ export default function Bills() {
     addMutation.mutate({ ...base, frequency: 'monthly', due_day: parseInt(form.due_day), start_month: MONTH, start_year: YEAR })
   }
 
-  const netOfDeds = (b) => remainingAmount(b.amount, deductionsFor(allDeductions, 'bill', b.id))
-  const totalFullyPaid = activeBills.filter(isFullyPaid).reduce((s, b) => s + netOfDeds(b), 0)
-  const totalUnpaid = activeBills.filter(b => !isFullyPaid(b)).reduce((s, b) => s + netOfDeds(b), 0)
+  let totalFullyPaid = 0
+  let totalUnpaid = 0
+  activeBills.forEach(b => {
+    const deds = deductionsFor(allDeductions, 'bill', b.id)
+    if (b.frequency === 'biweekly') {
+      ;[1, 2].forEach(per => {
+        const amt = remainingAmount(b.amount, deds.filter(d => (d.period ?? null) === per))
+        if (isPaidPeriod(b, per)) totalFullyPaid += amt
+        else totalUnpaid += amt
+      })
+    } else {
+      const amt = remainingAmount(b.amount, deds)
+      if (isPaidMonthly(b)) totalFullyPaid += amt
+      else totalUnpaid += amt
+    }
+  })
 
   const sortPaidLast = (arr) => [...arr].sort((a, b) => Number(isFullyPaid(a)) - Number(isFullyPaid(b)))
 
-  // Group by period for display, unpaid first within each group
   const p1Bills = sortPaidLast(activeBills.filter(b => b.frequency === 'biweekly' || getBillingPeriod(b.due_day) === 1))
-  const p2Bills = sortPaidLast(activeBills.filter(b => b.frequency === 'biweekly' || getBillingPeriod(b.due_day) === 2))
+  const p2Bills = sortPaidLast(activeBills.filter(b => b.frequency !== 'biweekly' && getBillingPeriod(b.due_day) === 2))
 
-  const BillCard = ({ bill, open, onToggleOpen }) => {
-    const biweekly = bill.frequency === 'biweekly'
-    const paid = isFullyPaid(bill)
-    const parts = bill.participants || []
-    const hasSplit = parts.length > 1
-    const payee = bill.payable_to ? people.find(p => p.id === bill.payable_to) : null
-    const involved = involvedPeople(bill)
-    const own = ownershipOf(bill, people)
-    const deductions = deductionsFor(allDeductions, 'bill', bill.id)
-    const remainingBill = remainingAmount(bill.amount, deductions)
-    const paidPeriods = biweekly
-      ? [1, 2].filter(per => (bill.payments || []).some(p => p.period === per && p.month === MONTH && p.year === YEAR))
-      : (paid ? [null] : [])
-    const awaiting = own?.tier === 'owner' ? 0 : awaitingAmount(bill, bill.amount, MONTH, YEAR, paidPeriods, deductions)
-    const avatarProps = {
-      ids: involved.ids, people, roles: involved.roles, title: 'Involved',
-      ...(hasSplit && !biweekly ? { settleableIds: parts, settledIds: [...settledPersonIds(bill, MONTH, YEAR, null)], onToggleSettled: (pid) => toggleShareBill(bill, pid) } : {}),
-    }
-    return (
-      <Card className="relative overflow-hidden">
-        <OwnershipStripe ownership={own} />
-        <div className="flex items-center gap-3 px-3 py-2.5 pl-4">
-          {/* Pay button(s) */}
-          {biweekly ? (
-            <div className="flex gap-2 shrink-0">
-              {[1, 2].map(per => {
-                const pPaid = (bill.payments || []).some(x => x.period === per && x.month === MONTH && x.year === YEAR)
-                return (
-                  <div key={per} className="flex flex-col items-center gap-0.5">
-                    <StatusSelect value={billStatus(bill, pPaid, per)}
-                      options={othersOf(bill).length > 0 ? ['unpaid', 'paid', 'covered'] : ['unpaid', 'saved', 'paid']}
-                      onChange={(target) => setBillStatus(bill, pPaid, per, target)} />
-                    <span className="text-[10px] text-muted-foreground">{per === 1 ? '1–15' : '16+'}</span>
-                  </div>
-                )
-              })}
-            </div>
-          ) : (
-            <StatusSelect
-              className="shrink-0"
-              value={billStatus(bill, paid, null)}
-              options={othersOf(bill).length > 0 ? ['unpaid', 'paid', 'covered'] : ['unpaid', 'saved', 'paid']}
-              onChange={(target) => setBillStatus(bill, paid, null, target)}
-            />
-          )}
-
-          {/* Name + meta */}
-          <button onClick={onToggleOpen} className="flex-1 min-w-0 text-left">
-            <div className="flex items-center gap-1.5">
-              <span className={cn('font-medium text-sm truncate', paid && 'text-muted-foreground')}>{bill.name}</span>
-              <OwnerChip ownership={own} />
-              {involved.ids.length > 0 && <PersonAvatars {...avatarProps} />}
-              {hasSplit && <Users className="w-3 h-3 text-muted-foreground shrink-0" />}
-            </div>
-            <div className="flex items-center gap-1.5 flex-wrap">
-              <p className="text-xs text-muted-foreground truncate">
-                {bill.category}
-                {biweekly ? ' · biweekly' : ` · due ${bill.due_day}`}
-                {bill.is_recurring && ' · recurring'}
-              </p>
-              <AwaitingChip amount={awaiting} />
-            </div>
-          </button>
-
-          {/* Amount (net of this month's deductions) */}
-          <span className={cn('text-sm font-semibold shrink-0 text-right', paid && 'text-muted-foreground line-through')}>
-            {bill.amount != null
-              ? biweekly ? `${formatCurrency(bill.amount)}×2` : formatCurrency(deductions.length ? remainingBill : bill.amount)
-              : <span className="text-muted-foreground text-xs font-normal">variable</span>
-            }
-            {!biweekly && deductions.length > 0 && (
-              <span className="block text-[10px] text-muted-foreground font-normal line-through">{formatCurrency(bill.amount)}</span>
-            )}
-          </span>
-
-          <button onClick={onToggleOpen} className="shrink-0 text-muted-foreground hover:text-foreground">
-            {open ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
-          </button>
-        </div>
-
-        {open && (
-          <div className="border-t border-border px-3 py-2.5 space-y-2">
-            {(bill.payment_method || payee) && (
-              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
-                {bill.payment_method && <PaymentMethodBadge value={bill.payment_method} />}
-                {payee && <span>Payable to <span className="font-medium text-foreground">{payee.nickname || payee.name}</span></span>}
-              </div>
-            )}
-            {bill.notes && <p className="text-xs text-muted-foreground">{bill.notes}</p>}
-            {bill.amount != null && <DeductionsPanel
-              itemType="bill"
-              itemId={bill.id}
-              amount={bill.amount}
-              participants={parts}
-              people={people}
-              month={MONTH}
-              year={YEAR}
-              deductions={deductions}
-            />}
-            <SplitTracker
-              entry={bill}
-              amount={bill.amount}
-              people={people}
-              month={MONTH}
-              year={YEAR}
-              deductions={deductions}
-              onToggle={(personId, period, settled) => period == null
-                ? toggleShareBill(bill, personId)
-                : settleMutation.mutate({ id: bill.id, personId, period, settled })}
-            />
-            <div className="flex justify-end gap-1.5 pt-0.5">
-              <button onClick={e => openEdit(e, bill)} className="flex items-center gap-1 text-xs px-2 py-1 text-muted-foreground hover:text-foreground rounded hover:bg-accent"><Pencil className="w-3.5 h-3.5" />Edit</button>
-              <button onClick={() => setConfirmDelete(bill)} className="flex items-center gap-1 text-xs px-2 py-1 text-muted-foreground hover:text-destructive rounded hover:bg-accent"><Trash2 className="w-3.5 h-3.5" />Delete</button>
-            </div>
-          </div>
-        )}
-      </Card>
-    )
+  const cardSharedProps = {
+    month: MONTH, year: YEAR, people, allDeductions,
+    isFullyPaid, othersOf, billStatus, setBillStatus, toggleShareBill, settleMutation, openEdit,
+    onConfirmDelete: setConfirmDelete,
   }
 
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-between">
-        <h1 className="text-2xl font-bold flex items-center gap-1.5">Bills <HelpTip text="Recurring bills grouped by pay period. Mark them paid and track who shares the cost." /></h1>
+      <PageHeader
+        title="Bills"
+        help="Recurring bills grouped by pay period. Mark them paid and track who shares the cost."
+      >
         <Button onClick={() => { setShowForm(true); setEditingId(null); setForm(EMPTY_FORM) }}>
-          <Plus className="w-4 h-4 mr-2" />Add Bill
+          <Plus className="w-4 h-4 mr-1.5" />Add Bill
         </Button>
-      </div>
+      </PageHeader>
 
       <div className="grid grid-cols-2 gap-2 sm:gap-4">
         <Card><CardContent className="pt-4 min-w-0"><p className="text-xs text-muted-foreground truncate">Unpaid this month</p><p className="text-lg sm:text-xl font-bold text-red-500 tabular-nums break-words leading-tight">{formatCurrency(totalUnpaid)}</p></CardContent></Card>
@@ -358,20 +386,17 @@ export default function Bills() {
       {isLoading && <Card><CardContent className="py-2"><SkeletonList rows={4} /></CardContent></Card>}
       {!isLoading && activeBills.length === 0 && <p className="text-sm text-muted-foreground">No active bills.</p>}
 
-      {/* Period 1 */}
       {p1Bills.length > 0 && (
         <div className="space-y-2">
           <h2 className="text-xs font-semibold text-muted-foreground uppercase tracking-wide">1st – 15th</h2>
-          {p1Bills.map(b => <BillCard key={b.id} bill={b} open={!!openIds[b.id]} onToggleOpen={() => toggleOpen(b.id)} />)}
+          {p1Bills.map(b => <BillCard key={b.id} bill={b} open={!!openIds[b.id]} onToggleOpen={() => toggleOpen(b.id)} {...cardSharedProps} />)}
         </div>
       )}
 
-      {/* Period 2 */}
       {p2Bills.length > 0 && (
         <div className="space-y-2">
           <h2 className="text-xs font-semibold text-muted-foreground uppercase tracking-wide">16th – end of month</h2>
-          {/* avoid duplicating biweekly bills that already appeared in P1 */}
-          {p2Bills.filter(b => b.frequency !== 'biweekly' || !p1Bills.includes(b)).map(b => <BillCard key={b.id} bill={b} open={!!openIds[b.id]} onToggleOpen={() => toggleOpen(b.id)} />)}
+          {p2Bills.map(b => <BillCard key={b.id} bill={b} open={!!openIds[b.id]} onToggleOpen={() => toggleOpen(b.id)} {...cardSharedProps} />)}
         </div>
       )}
 
@@ -409,18 +434,18 @@ export default function Bills() {
               <div className="grid grid-cols-2 gap-3">
                 <div className="space-y-1.5">
                   <Label>First due day <span className="text-muted-foreground text-xs">(1–15)</span></Label>
-                  <Input type="number" min="1" max="15" value={form.due_day} onChange={e => setForm(f => ({ ...f, due_day: e.target.value }))} />
+                  <Input type="number" min="1" max="15" value={form.due_day} onChange={e => setForm(f => ({ ...f, due_day: e.target.value }))} required />
                 </div>
                 <div className="space-y-1.5">
                   <Label>Second due day <span className="text-muted-foreground text-xs">(16–31)</span></Label>
-                  <Input type="number" min="16" max="31" value={form.due_day_2} onChange={e => setForm(f => ({ ...f, due_day_2: e.target.value }))} />
+                  <Input type="number" min="16" max="31" value={form.due_day_2} onChange={e => setForm(f => ({ ...f, due_day_2: e.target.value }))} required />
                 </div>
               </div>
             </>
           ) : (
             <div className="space-y-1.5">
               <Label>Due Day</Label>
-              <Input type="number" min="1" max="31" value={form.due_day} onChange={e => setForm(f => ({ ...f, due_day: e.target.value }))} />
+              <Input type="number" min="1" max="31" value={form.due_day} onChange={e => setForm(f => ({ ...f, due_day: e.target.value }))} required />
               {form.due_day && (
                 <p className="text-xs text-muted-foreground">→ {getBillingPeriod(parseInt(form.due_day)) === 1 ? '1st–15th' : '16th–end'}</p>
               )}

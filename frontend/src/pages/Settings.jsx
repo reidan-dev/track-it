@@ -1,18 +1,22 @@
-import { useState, useEffect } from 'react'
-import { HelpTip } from '@/components/shared/HelpTip'
+import { Suspense, useState, useEffect } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { getSettings, updateSettings, testTelegram, connectTelegram, disconnectTelegram, testReminder, exportModule } from '@/api/settings'
 import { Card, CardHeader, CardTitle, CardContent } from '@/components/shared/Card'
 import { Button } from '@/components/shared/Button'
 import { Input, Label, Select } from '@/components/shared/Input'
 import { Badge } from '@/components/shared/Badge'
-import { cn, EXPENSE_CATEGORIES } from '@/lib/utils'
+import { PageHeader } from '@/components/shared/PageHeader'
+import { LoadingState } from '@/components/shared/Loading'
+import { cn, EXPENSE_CATEGORIES, setGlobalCurrency } from '@/lib/utils'
 import { BASE_THEMES, SKINS, ACCENT_SWATCHES, applyTheme, applyAccent, resolveAccent } from '@/lib/theme'
 import { AVATAR_STYLES, useAvatarStyle, setAvatarStyle } from '@/lib/avatarStyle'
 import { PersonAvatars } from '@/components/shared/PersonAvatars'
-import People from '@/pages/People'
-import PaymentMethods from '@/pages/PaymentMethods'
 import { SecuritySettings } from '@/components/shared/SecuritySettings'
+import { lazyWithRetry } from '@/lib/lazyWithRetry'
+
+const People = lazyWithRetry(() => import('@/pages/People'))
+const PaymentMethods = lazyWithRetry(() => import('@/pages/PaymentMethods'))
 
 const CURRENCIES = ['PHP', 'USD', 'EUR', 'JPY', 'SGD']
 const MODULES = ['expenses', 'bills', 'installments', 'loans', 'income']
@@ -34,9 +38,14 @@ const REMINDER_DEFAULTS = {
   p1_lead_prev_month: false,
   p2_lead_prev_month: false,
   balance_reminder_enabled: false,
+  digest_enabled: false,
+  digest_frequency: 'daily',
+  digest_time: '08:00',
+  digest_weekday: 0,
+  category_budgets: {},
 }
 
-function PeriodSchedule({ form, setForm, title, subtitle, dayKey, timeKey, leadKey, maxDay, leadSubject }) {
+function PeriodSchedule({ form, setForm, title, subtitle, dayKey, timeKey, leadKey, minDay = 1, maxDay, leadSubject }) {
   const lead = form[leadKey]
   return (
     <div className="rounded-lg border border-border p-3 space-y-3">
@@ -44,8 +53,8 @@ function PeriodSchedule({ form, setForm, title, subtitle, dayKey, timeKey, leadK
       <div className="flex gap-3">
         <div className="space-y-1.5">
           <Label>Day</Label>
-          <Input type="number" min="1" max={lead ? 31 : maxDay} value={form[dayKey]}
-            onChange={e => setForm(f => ({ ...f, [dayKey]: Number(e.target.value) }))} className="w-20" />
+          <Input type="number" min={lead ? 1 : minDay} max={lead ? 31 : maxDay} value={form[dayKey]}
+            onChange={e => setForm(f => ({ ...f, [dayKey]: e.target.value === '' ? '' : Number(e.target.value) }))} className="w-20" />
         </div>
         <div className="space-y-1.5">
           <Label>Time</Label>
@@ -70,9 +79,19 @@ function PeriodSchedule({ form, setForm, title, subtitle, dayKey, timeKey, leadK
 
 export default function Settings() {
   const qc = useQueryClient()
-  const [tab, setTab] = useState('general')
+  const [searchParams, setSearchParams] = useSearchParams()
+  const urlTab = searchParams.get('tab')
+  const [tab, setTabState] = useState(() => (TABS.some(t => t.id === urlTab) ? urlTab : 'general'))
+  useEffect(() => {
+    if (urlTab && TABS.some(t => t.id === urlTab) && urlTab !== tab) setTabState(urlTab)
+  }, [urlTab, tab])
+  const setTab = (id) => {
+    setTabState(id)
+    setSearchParams(id === 'general' ? {} : { tab: id }, { replace: true })
+  }
   const { data: settings } = useQuery({ queryKey: ['settings'], queryFn: () => getSettings().then(r => r.data) })
   const [form, setForm] = useState({ currency: 'PHP', theme: 'system', palette: 'blue', telegram_bot_token: '', telegram_chat_id: '', telegram_enabled: false, ...REMINDER_DEFAULTS })
+  const [savedSection, setSavedSection] = useState(null)
   const [testMsg, setTestMsg] = useState('')
   const [reminderMsg, setReminderMsg] = useState('')
   const avatarStyle = useAvatarStyle()
@@ -106,13 +125,26 @@ export default function Settings() {
   }, [settings])
 
   const saveMutation = useMutation({
-    mutationFn: updateSettings,
-    onSuccess: (data) => {
+    mutationFn: ({ payload }) => updateSettings(payload),
+    onSuccess: (data, { section }) => {
       qc.invalidateQueries({ queryKey: ['settings'] })
+      if (data.data.currency) setGlobalCurrency(data.data.currency)
       applyTheme(data.data.theme || form.theme)
       applyAccent(data.data.palette || form.palette)
+      setSavedSection(section)
+      setTimeout(() => setSavedSection(prev => (prev === section ? null : prev)), 2500)
     },
   })
+
+  const saveForm = (section, payload = form) => {
+    const normalized = {
+      ...payload,
+      ...(payload.p1_reminder_day === '' ? { p1_reminder_day: 1 } : {}),
+      ...(payload.p2_reminder_day === '' ? { p2_reminder_day: 16 } : {}),
+      ...(payload.reminder_utc_offset === '' ? { reminder_utc_offset: 8 } : {}),
+    }
+    saveMutation.mutate({ section, payload: normalized })
+  }
 
   const testMutation = useMutation({
     mutationFn: testTelegram,
@@ -151,7 +183,7 @@ export default function Settings() {
       a.href = url
       a.download = `trackit_${module}_${new Date().toISOString().slice(0, 7)}.csv`
       a.click()
-      URL.revokeObjectURL(url)
+      setTimeout(() => URL.revokeObjectURL(url), 1000)
       setExportStatus(`Exported ${module}!`)
     } catch {
       setExportStatus('Export failed.')
@@ -160,7 +192,10 @@ export default function Settings() {
 
   return (
     <div className="space-y-6">
-      <h1 className="text-2xl font-bold flex items-center gap-1.5">Settings <HelpTip text="Preferences, Telegram reminders, data export, plus managing People and payment methods." /></h1>
+      <PageHeader
+        title="Settings"
+        help="Preferences, Telegram reminders, data export, plus managing People and payment methods."
+      />
 
       <div className="flex gap-1 border-b border-border overflow-x-auto no-scrollbar">
         {TABS.map(t => (
@@ -179,8 +214,16 @@ export default function Settings() {
         ))}
       </div>
 
-      {tab === 'people' && <People embedded />}
-      {tab === 'methods' && <PaymentMethods embedded />}
+      {tab === 'people' && (
+        <Suspense fallback={<LoadingState text="Loading people…" />}>
+          <People embedded />
+        </Suspense>
+      )}
+      {tab === 'methods' && (
+        <Suspense fallback={<LoadingState text="Loading payment methods…" />}>
+          <PaymentMethods embedded />
+        </Suspense>
+      )}
       {tab === 'security' && <SecuritySettings />}
 
       {tab === 'reminders' && (
@@ -212,9 +255,9 @@ export default function Settings() {
               <p className="text-sm font-semibold mb-2">Schedule</p>
               <div className="grid sm:grid-cols-2 gap-4">
                 <PeriodSchedule form={form} setForm={setForm} title="1st–15th" subtitle=""
-                  dayKey="p1_reminder_day" timeKey="p1_reminder_time" leadKey="p1_lead_prev_month" maxDay={15} leadSubject="next month" />
+                  dayKey="p1_reminder_day" timeKey="p1_reminder_time" leadKey="p1_lead_prev_month" minDay={1} maxDay={15} leadSubject="next month" />
                 <PeriodSchedule form={form} setForm={setForm} title="16th–end" subtitle=""
-                  dayKey="p2_reminder_day" timeKey="p2_reminder_time" leadKey="p2_lead_prev_month" maxDay={31} leadSubject="next month" />
+                  dayKey="p2_reminder_day" timeKey="p2_reminder_time" leadKey="p2_lead_prev_month" minDay={16} maxDay={31} leadSubject="next month" />
               </div>
               <p className="text-xs text-muted-foreground mt-2">
                 Both enabled reminders are sent (as separate messages) at each period's time. Any day past the month's length fires on the last day.
@@ -224,15 +267,15 @@ export default function Settings() {
             <div className="space-y-1.5">
               <Label>Your timezone <span className="text-muted-foreground text-xs">(UTC offset, hours)</span></Label>
               <Input type="number" min="-12" max="14" value={form.reminder_utc_offset}
-                onChange={e => setForm(f => ({ ...f, reminder_utc_offset: Number(e.target.value) }))} className="w-24" />
+                onChange={e => setForm(f => ({ ...f, reminder_utc_offset: e.target.value === '' ? '' : Number(e.target.value) }))} className="w-24" />
               <p className="text-xs text-muted-foreground">Philippines is +8. Schedule times above are in this timezone.</p>
             </div>
 
             <div className="flex items-center gap-2 flex-wrap">
-              <Button onClick={() => saveMutation.mutate(form)} disabled={saveMutation.isPending}>
+              <Button onClick={() => saveForm('reminders')} disabled={saveMutation.isPending}>
                 {saveMutation.isPending ? 'Saving…' : 'Save Reminders'}
               </Button>
-              {saveMutation.isSuccess && <Badge variant="success">Saved!</Badge>}
+              {savedSection === 'reminders' && <Badge variant="success">Saved!</Badge>}
             </div>
           </CardContent>
         </Card>
@@ -347,10 +390,12 @@ export default function Settings() {
             </div>
             <p className="text-xs text-muted-foreground">How people show up beside bills, expenses, and more. Applies instantly on this device.</p>
           </div>
-          <Button onClick={() => saveMutation.mutate(form)} disabled={saveMutation.isPending}>
-            {saveMutation.isPending ? 'Saving…' : 'Save Preferences'}
-          </Button>
-          {saveMutation.isSuccess && <Badge variant="success">Saved!</Badge>}
+          <div className="flex items-center gap-2">
+            <Button onClick={() => saveForm('preferences')} disabled={saveMutation.isPending}>
+              {saveMutation.isPending ? 'Saving…' : 'Save Preferences'}
+            </Button>
+            {savedSection === 'preferences' && <Badge variant="success">Saved!</Badge>}
+          </div>
         </CardContent>
       </Card>
 
@@ -382,9 +427,12 @@ export default function Settings() {
               </div>
             ))}
           </div>
-          <Button onClick={() => saveMutation.mutate({ category_budgets: form.category_budgets || {} })} disabled={saveMutation.isPending}>
-            {saveMutation.isPending ? 'Saving…' : 'Save Budgets'}
-          </Button>
+          <div className="flex items-center gap-2">
+            <Button onClick={() => saveForm('budgets', { category_budgets: form.category_budgets || {} })} disabled={saveMutation.isPending}>
+              {saveMutation.isPending ? 'Saving…' : 'Save Budgets'}
+            </Button>
+            {savedSection === 'budgets' && <Badge variant="success">Saved!</Badge>}
+          </div>
         </CardContent>
       </Card>
 
@@ -399,11 +447,12 @@ export default function Settings() {
             <Label>Chat ID</Label>
             <Input value={form.telegram_chat_id} onChange={e => setForm(f => ({ ...f, telegram_chat_id: e.target.value }))} placeholder="Your Telegram chat ID" />
           </div>
-          <div className="flex gap-2">
-            <Button onClick={() => saveMutation.mutate(form)} variant="outline">Save</Button>
+          <div className="flex gap-2 items-center flex-wrap">
+            <Button onClick={() => saveForm('telegram')} variant="outline">Save</Button>
             <Button onClick={() => testMutation.mutate()} disabled={testMutation.isPending} variant="secondary">
               {testMutation.isPending ? 'Sending…' : 'Test Connection'}
             </Button>
+            {savedSection === 'telegram' && <Badge variant="success">Saved!</Badge>}
           </div>
           {testMsg && <p className="text-sm text-muted-foreground">{testMsg}</p>}
 
@@ -465,7 +514,10 @@ export default function Settings() {
                 </div>
               </div>
             )}
-            <Button onClick={() => saveMutation.mutate(form)} variant="outline" size="sm">Save digest</Button>
+            <div className="flex items-center gap-2">
+              <Button onClick={() => saveForm('digest')} variant="outline" size="sm">Save digest</Button>
+              {savedSection === 'digest' && <Badge variant="success">Saved!</Badge>}
+            </div>
           </div>
         </CardContent>
       </Card>

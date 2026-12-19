@@ -1,6 +1,6 @@
 import { useState } from 'react'
-import { HelpTip } from '@/components/shared/HelpTip'
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
+import { Link } from 'react-router-dom'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { getInstallments, createInstallment, updateInstallment, deleteInstallment, payInstallment, unpayInstallment, settleInstallmentParticipant, unsettleInstallmentParticipant } from '@/api/installments'
 import { getPeople } from '@/api/people'
 import { Card, CardContent } from '@/components/shared/Card'
@@ -10,12 +10,12 @@ import { Badge } from '@/components/shared/Badge'
 import { ProgressBar } from '@/components/shared/ProgressBar'
 import { Modal } from '@/components/shared/Modal'
 import { ConfirmDialog } from '@/components/shared/ConfirmDialog'
-import { formatCurrency, getBillingPeriod } from '@/lib/utils'
+import { PageHeader } from '@/components/shared/PageHeader'
+import { formatCurrency, getBillingPeriod, cn } from '@/lib/utils'
 import { PaymentMethodSelect, PaymentMethodBadge } from '@/components/shared/PaymentMethodSelect'
 import { ParticipantsEditor, ME_ID } from '@/components/shared/ParticipantsEditor'
 import { SplitTracker } from '@/components/shared/SplitTracker'
-import { Plus, Trash2, CheckCircle, Circle, Pencil, ChevronDown, ChevronUp, Users } from 'lucide-react'
-import { cn } from '@/lib/utils'
+import { Plus, Trash2, CheckCircle, Pencil, ChevronDown, ChevronUp, Users, TrendingDown } from 'lucide-react'
 import { useOptimistic, tempId } from '@/lib/optimistic'
 import { usePeriod } from '@/contexts/PeriodContext'
 import { SkeletonList } from '@/components/shared/Loading'
@@ -30,16 +30,14 @@ import { useSavedMarks, isSaved } from '@/lib/savedMarks'
 import { markSaved, unmarkSaved } from '@/api/savedMarks'
 import { DeductionsPanel } from '@/components/shared/DeductionsPanel'
 
-const now = new Date()
-
-const EMPTY_FORM = {
+const makeEmptyForm = (month, year) => ({
   name: '',
   loaned_amount: '',
   installment_amount: '',
   total_terms: '',
   terms_paid: '0',
-  start_month: now.getMonth() + 1,
-  start_year: now.getFullYear(),
+  start_month: month,
+  start_year: year,
   due_day: '',
   due_day_1: '',
   due_day_2: '',
@@ -49,7 +47,7 @@ const EMPTY_FORM = {
   payment_method: '',
   payable_to: null,
   notes: '',
-}
+})
 
 function PeriodBadge({ due_day }) {
   if (!due_day) return null
@@ -73,11 +71,140 @@ function ordinal(n) {
 }
 
 
+function InstallmentCard({
+  inst, period, dueDay, open, onToggleOpen,
+  month, year, people, allDeductions, isPaid, othersOf, instStatus, setInstStatus, settleMutation, openEdit, onConfirmDelete,
+}) {
+  const biweekly = inst.frequency === 'biweekly'
+  const completed = inst.status === 'completed'
+  const paid = !completed && isPaid(inst, period)
+  const totalAmount = inst.total_amount ?? (inst.total_terms * parseFloat(inst.installment_amount))
+  const remaining = Math.max(0, (inst.total_terms - inst.terms_paid) * parseFloat(inst.installment_amount))
+  const parts = inst.participants || []
+  const hasSplit = parts.length > 1
+  const payee = inst.payable_to ? people.find(p => p.id === inst.payable_to) : null
+  const involved = involvedPeople(inst)
+  const own = ownershipOf(inst, people)
+  const deductions = deductionsFor(allDeductions, 'installment', inst.id)
+    .filter(d => completed || (d.period ?? null) === (period ?? null))
+  const remainingTerm = remainingAmount(inst.installment_amount, deductions)
+  const paidPeriods = paid ? [period] : []
+  const awaiting = own?.tier === 'owner' || completed ? 0 : awaitingAmount(inst, inst.installment_amount, month, year, paidPeriods, deductions)
+  const avatarProps = {
+    ids: involved.ids, people, roles: involved.roles, title: 'Involved',
+    ...(hasSplit && !completed ? {
+      settleableIds: parts, settledIds: [...settledPersonIds(inst, month, year, period)],
+      onToggleSettled: (pid) => settleMutation.mutate({ id: inst.id, personId: pid, period, settled: settledPersonIds(inst, month, year, period).has(pid) }),
+    } : {}),
+  }
+  const statusLabel = completed ? 'Done' : paid ? 'Paid' : 'Unpaid'
+  const shownDueDay = dueDay ?? inst.due_day
+
+  return (
+    <Card className="relative overflow-hidden">
+      <OwnershipStripe ownership={own} />
+      <div className="px-3 py-2.5 pl-4">
+        <div className="flex items-center gap-3">
+          {completed ? (
+            <CheckCircle className="w-5 h-5 text-green-500 shrink-0" />
+          ) : (
+            <StatusSelect
+              className="shrink-0"
+              value={instStatus(inst, period)}
+              options={othersOf(inst).length > 0 ? ['unpaid', 'paid', 'covered'] : ['unpaid', 'saved', 'paid']}
+              onChange={(target) => setInstStatus(inst, period, target)}
+            />
+          )}
+
+          <button onClick={onToggleOpen} className="flex-1 min-w-0 text-left">
+            <div className="flex items-center gap-1.5">
+              <span className="font-medium text-sm truncate">{inst.name}</span>
+              <OwnerChip ownership={own} />
+              {involved.ids.length > 0 && <PersonAvatars {...avatarProps} />}
+              {hasSplit && <Users className="w-3 h-3 text-muted-foreground shrink-0" />}
+              {biweekly && (
+                <Badge variant="warning" className="text-[10px]">
+                  biweekly{period != null ? ` · ${period === 1 ? '1–15' : '16+'}` : ''}
+                </Badge>
+              )}
+            </div>
+            <div className="flex items-center gap-1.5 flex-wrap">
+              <p className="text-xs text-muted-foreground truncate tabular-nums">
+                {inst.terms_paid}/{inst.total_terms} terms · {formatCurrency(remaining)} left
+              </p>
+              <AwaitingChip amount={awaiting} />
+            </div>
+          </button>
+
+          <div className="text-right shrink-0 tabular-nums">
+            <span className="text-sm font-semibold block">{formatCurrency(deductions.length ? remainingTerm : inst.installment_amount)}</span>
+            {deductions.length > 0
+              ? <span className="text-[10px] text-muted-foreground line-through">{formatCurrency(inst.installment_amount)}</span>
+              : <span className="text-[10px] text-muted-foreground">/term</span>}
+          </div>
+
+          <button onClick={onToggleOpen} className="shrink-0 text-muted-foreground hover:text-foreground">
+            {open ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
+          </button>
+        </div>
+
+        <ProgressBar value={inst.terms_paid} max={inst.total_terms} className="mt-2" />
+      </div>
+
+      {open && (
+        <div className="border-t border-border px-3 py-2.5 space-y-2">
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
+            <span>Total <span className="text-foreground font-medium tabular-nums">{formatCurrency(totalAmount)}</span></span>
+            {inst.loaned_amount != null && (
+              <span>Loaned <span className="text-foreground font-medium tabular-nums">{formatCurrency(inst.loaned_amount)}</span></span>
+            )}
+            {shownDueDay && (
+              <span>due {period == null && biweekly ? String(shownDueDay) : `${shownDueDay}${ordinal(shownDueDay)}`}</span>
+            )}
+            <Badge variant={completed || paid ? 'success' : 'warning'} className="text-[10px]">{statusLabel}</Badge>
+            {inst.payment_method && <PaymentMethodBadge value={inst.payment_method} />}
+            {payee && <span>Payable to <span className="font-medium text-foreground">{payee.nickname || payee.name}</span></span>}
+          </div>
+          {inst.notes && <p className="text-xs text-muted-foreground">{inst.notes}</p>}
+          {!completed && (
+            <DeductionsPanel
+              itemType="installment"
+              itemId={inst.id}
+              amount={inst.installment_amount}
+              participants={parts}
+              people={people}
+              month={month}
+              year={year}
+              period={period}
+              deductions={deductions}
+            />
+          )}
+          <SplitTracker
+            entry={inst}
+            period={period}
+            amount={inst.installment_amount}
+            people={people}
+            month={month}
+            year={year}
+            deductions={deductions}
+            onToggle={(personId, _p, settled) => settleMutation.mutate({ id: inst.id, personId, period, settled })}
+          />
+          <div className="flex justify-end gap-1.5 pt-0.5">
+            <button onClick={e => openEdit(e, inst)} className="flex items-center gap-1 text-xs px-2 py-1 text-muted-foreground hover:text-foreground rounded hover:bg-accent"><Pencil className="w-3.5 h-3.5" />Edit</button>
+            <button onClick={() => onConfirmDelete(inst)} className="flex items-center gap-1 text-xs px-2 py-1 text-muted-foreground hover:text-destructive rounded hover:bg-accent"><Trash2 className="w-3.5 h-3.5" />Delete</button>
+          </div>
+        </div>
+      )}
+    </Card>
+  )
+}
+
 export default function Installments() {
   const qc = useQueryClient()
+  const { month: M, year: Y } = usePeriod()
   const [showForm, setShowForm] = useState(false)
   const [editingId, setEditingId] = useState(null)
-  const [form, setForm] = useState(EMPTY_FORM)
+  const [form, setForm] = useState(() => makeEmptyForm(M, Y))
   const [openIds, setOpenIds] = useState({})
   const toggleOpen = (id) => setOpenIds(o => ({ ...o, [id]: !o[id] }))
   const [confirmDelete, setConfirmDelete] = useState(null)
@@ -91,7 +218,6 @@ export default function Installments() {
     queryFn: () => getPeople().then(r => r.data),
   })
 
-  const { month: M, year: Y } = usePeriod()
   const allDeductions = useDeductions(M, Y)
   const allSaved = useSavedMarks(M, Y)
 
@@ -123,17 +249,18 @@ export default function Installments() {
   const setInstStatus = (inst, period, target) => {
     const wasPaid = isPaid(inst, period)
     const hasOthers = othersOf(inst).length > 0
+    const currentlySaved = !hasOthers && isSaved(allSaved, 'installment', inst.id, period)
     if (target === 'unpaid') {
       if (wasPaid) unpayMutation.mutate({ id: inst.id, period })
-      if (!hasOthers) unmarkSavedMutation.mutate({ itemId: inst.id, period })
+      if (currentlySaved) unmarkSavedMutation.mutate({ itemId: inst.id, period })
       return
     }
     if (target === 'saved') {
-      if (!wasPaid) markSavedMutation.mutate({ itemId: inst.id, period })
+      if (!wasPaid && !currentlySaved) markSavedMutation.mutate({ itemId: inst.id, period })
       return
     }
     if (!wasPaid) payMutation.mutate({ id: inst.id, period })
-    if (!hasOthers) unmarkSavedMutation.mutate({ itemId: inst.id, period })
+    if (currentlySaved) unmarkSavedMutation.mutate({ itemId: inst.id, period })
     if (target === 'paid') {
       unsettledOthers(inst, period).forEach(pid =>
         settleMutation.mutate({ id: inst.id, personId: pid, period, settled: false }))
@@ -167,19 +294,24 @@ export default function Installments() {
 
   const newInstRow = (data) => ({ id: tempId(), payments: [], settlements: [], participants: [], participant_amounts: {}, status: 'active', terms_paid: 0, ...data })
 
+  const also = [['dashboard'], ['dashboard-trends'], ['calendar'], ['payoff-timeline']]
+
   const addMutation = useOptimistic(qc, ['installments'], {
     mutationFn: createInstallment,
     apply: (list, data) => [...list, newInstRow(data)],
     onSuccess: () => closeForm(),
+    also,
   })
   const editMutation = useOptimistic(qc, ['installments'], {
     mutationFn: ({ id, data }) => updateInstallment(id, data),
     apply: (list, { id, data }) => list.map(i => (i.id === id ? { ...i, ...data } : i)),
     onSuccess: () => closeForm(),
+    also,
   })
   const delMutation = useOptimistic(qc, ['installments'], {
     mutationFn: deleteInstallment,
     apply: (list, id) => list.filter(i => i.id !== id),
+    also,
   })
   const payMutation = useOptimistic(qc, ['installments'], {
     mutationFn: ({ id, period = null }) => payInstallment(id, M, Y, period),
@@ -193,6 +325,7 @@ export default function Installments() {
         status: terms_paid >= i.total_terms ? 'completed' : i.status,
       }
     }),
+    also,
   })
   const unpayMutation = useOptimistic(qc, ['installments'], {
     mutationFn: ({ id, period = null }) => unpayInstallment(id, M, Y, period),
@@ -206,6 +339,7 @@ export default function Installments() {
         status: i.status === 'completed' && terms_paid < i.total_terms ? 'active' : i.status,
       }
     }),
+    also,
   })
   const settleMutation = useOptimistic(qc, ['installments'], {
     mutationFn: ({ id, personId, period, settled }) =>
@@ -218,6 +352,7 @@ export default function Installments() {
         ? (i.settlements || []).filter(s => !(s.person_id === personId && s.month === M && s.year === Y && (s.period ?? null) === (period ?? null)))
         : [...(i.settlements || []), { id: tempId(), installment_id: id, person_id: personId, month: M, year: Y, period: period ?? null }],
     } : i)),
+    also,
   })
 
   const savedKey = ['saved-marks', M, Y]
@@ -257,7 +392,7 @@ export default function Installments() {
     setShowForm(true)
   }
 
-  const closeForm = () => { setShowForm(false); setEditingId(null); setForm(EMPTY_FORM) }
+  const closeForm = () => { setShowForm(false); setEditingId(null); setForm(makeEmptyForm(M, Y)) }
 
   const handleSubmit = (e) => {
     e.preventDefault()
@@ -288,145 +423,26 @@ export default function Installments() {
   const paidThisMonth = activeRows.filter(r => isPaid(r.inst, r.period)).reduce((s, r) => s + rowAmount(r), 0)
   const unpaidThisMonth = activeRows.filter(r => !isPaid(r.inst, r.period)).reduce((s, r) => s + rowAmount(r), 0)
 
-  // `period`/`dueDay` are omitted for a completed item (nothing left to pay,
-  // so there's nothing period-specific left to show) — otherwise each card is
-  // one due day of `inst`, possibly sharing a record with a sibling card.
-  const InstallmentCard = ({ inst, period, dueDay, open, onToggleOpen }) => {
-    const biweekly = inst.frequency === 'biweekly'
-    const completed = inst.status === 'completed'
-    const paid = !completed && isPaid(inst, period)
-    const totalAmount = inst.total_amount ?? (inst.total_terms * parseFloat(inst.installment_amount))
-    const remaining = (inst.total_terms - inst.terms_paid) * parseFloat(inst.installment_amount)
-    const parts = inst.participants || []
-    const hasSplit = parts.length > 1
-    const payee = inst.payable_to ? people.find(p => p.id === inst.payable_to) : null
-    const involved = involvedPeople(inst)
-    const own = ownershipOf(inst, people)
-    const deductions = deductionsFor(allDeductions, 'installment', inst.id)
-      .filter(d => completed || (d.period ?? null) === (period ?? null))
-    const remainingTerm = remainingAmount(inst.installment_amount, deductions)
-    const paidPeriods = paid ? [period] : []
-    const awaiting = own?.tier === 'owner' || completed ? 0 : awaitingAmount(inst, inst.installment_amount, M, Y, paidPeriods, deductions)
-    const avatarProps = {
-      ids: involved.ids, people, roles: involved.roles, title: 'Involved',
-      ...(hasSplit && !completed ? {
-        settleableIds: parts, settledIds: [...settledPersonIds(inst, M, Y, period)],
-        onToggleSettled: (pid) => settleMutation.mutate({ id: inst.id, personId: pid, period, settled: settledPersonIds(inst, M, Y, period).has(pid) }),
-      } : {}),
-    }
-    const statusLabel = completed ? 'Done' : paid ? 'Paid' : 'Unpaid'
-    const shownDueDay = dueDay ?? inst.due_day
-
-    return (
-      <Card className="relative overflow-hidden">
-        <OwnershipStripe ownership={own} />
-        <div className="px-3 py-2.5 pl-4">
-          <div className="flex items-center gap-3">
-            {/* Pay toggle */}
-            {completed ? (
-              <CheckCircle className="w-5 h-5 text-green-500 shrink-0" />
-            ) : (
-              <StatusSelect
-                className="shrink-0"
-                value={instStatus(inst, period)}
-                options={othersOf(inst).length > 0 ? ['unpaid', 'paid', 'covered'] : ['unpaid', 'saved', 'paid']}
-                onChange={(target) => setInstStatus(inst, period, target)}
-              />
-            )}
-
-            {/* Name + progress summary */}
-            <button onClick={onToggleOpen} className="flex-1 min-w-0 text-left">
-              <div className="flex items-center gap-1.5">
-                <span className="font-medium text-sm truncate">{inst.name}</span>
-                <OwnerChip ownership={own} />
-                {involved.ids.length > 0 && <PersonAvatars {...avatarProps} />}
-                {hasSplit && <Users className="w-3 h-3 text-muted-foreground shrink-0" />}
-                {biweekly && (
-                  <Badge variant="warning" className="text-[10px]">
-                    biweekly{period != null ? ` · ${period === 1 ? '1–15' : '16+'}` : ''}
-                  </Badge>
-                )}
-              </div>
-              <div className="flex items-center gap-1.5 flex-wrap">
-                <p className="text-xs text-muted-foreground truncate">
-                  {inst.terms_paid}/{inst.total_terms} terms · {formatCurrency(remaining)} left
-                </p>
-                <AwaitingChip amount={awaiting} />
-              </div>
-            </button>
-
-            {/* Per-term amount (net of this month's deductions) */}
-            <div className="text-right shrink-0">
-              <span className="text-sm font-semibold block">{formatCurrency(deductions.length ? remainingTerm : inst.installment_amount)}</span>
-              {deductions.length > 0
-                ? <span className="text-[10px] text-muted-foreground line-through">{formatCurrency(inst.installment_amount)}</span>
-                : <span className="text-[10px] text-muted-foreground">/term</span>}
-            </div>
-
-            <button onClick={onToggleOpen} className="shrink-0 text-muted-foreground hover:text-foreground">
-              {open ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
-            </button>
-          </div>
-
-          <ProgressBar value={inst.terms_paid} max={inst.total_terms} className="mt-2" />
-        </div>
-
-        {open && (
-          <div className="border-t border-border px-3 py-2.5 space-y-2">
-            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
-              <span>Total <span className="text-foreground font-medium">{formatCurrency(totalAmount)}</span></span>
-              {inst.loaned_amount != null && (
-                <span>Loaned <span className="text-foreground font-medium">{formatCurrency(inst.loaned_amount)}</span></span>
-              )}
-              {shownDueDay && (
-                <span>due {period == null && biweekly ? String(shownDueDay) : `${shownDueDay}${ordinal(shownDueDay)}`}</span>
-              )}
-              <Badge variant={completed || paid ? 'success' : 'warning'} className="text-[10px]">{statusLabel}</Badge>
-              {inst.payment_method && <PaymentMethodBadge value={inst.payment_method} />}
-              {payee && <span>Payable to <span className="font-medium text-foreground">{payee.nickname || payee.name}</span></span>}
-            </div>
-            {inst.notes && <p className="text-xs text-muted-foreground">{inst.notes}</p>}
-            {!completed && (
-              <DeductionsPanel
-                itemType="installment"
-                itemId={inst.id}
-                amount={inst.installment_amount}
-                participants={parts}
-                people={people}
-                month={M}
-                year={Y}
-                period={period}
-                deductions={deductions}
-              />
-            )}
-            <SplitTracker
-              entry={inst}
-              period={period}
-              amount={inst.installment_amount}
-              people={people}
-              month={M}
-              year={Y}
-              deductions={deductions}
-              onToggle={(personId, _p, settled) => settleMutation.mutate({ id: inst.id, personId, period, settled })}
-            />
-            <div className="flex justify-end gap-1.5 pt-0.5">
-              <button onClick={e => openEdit(e, inst)} className="flex items-center gap-1 text-xs px-2 py-1 text-muted-foreground hover:text-foreground rounded hover:bg-accent"><Pencil className="w-3.5 h-3.5" />Edit</button>
-              <button onClick={() => setConfirmDelete(inst)} className="flex items-center gap-1 text-xs px-2 py-1 text-muted-foreground hover:text-destructive rounded hover:bg-accent"><Trash2 className="w-3.5 h-3.5" />Delete</button>
-            </div>
-          </div>
-        )}
-      </Card>
-    )
+  const cardSharedProps = {
+    month: M, year: Y, people, allDeductions, isPaid, othersOf, instStatus, setInstStatus, settleMutation, openEdit,
+    onConfirmDelete: setConfirmDelete,
   }
 
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-between">
-        <h1 className="text-2xl font-bold flex items-center gap-1.5">Installments <HelpTip text="Things paid off over fixed terms (loans, gadgets). Track progress and per-term payments by period." /></h1>
-        <Button onClick={() => { setShowForm(true); setEditingId(null); setForm(EMPTY_FORM) }}>
-          <Plus className="w-4 h-4 mr-2" />Add
+      <PageHeader
+        title="Installments"
+        help="Things paid off over fixed terms (loans, gadgets). Track progress and per-term payments by period."
+      >
+        <Link to="/dashboard?tab=payoff">
+          <Button variant="outline" size="sm">
+            <TrendingDown className="w-4 h-4 mr-1.5" />Payoff Timeline
+          </Button>
+        </Link>
+        <Button onClick={() => { setShowForm(true); setEditingId(null); setForm(makeEmptyForm(M, Y)) }}>
+          <Plus className="w-4 h-4 mr-1.5" />Add
         </Button>
-      </div>
+      </PageHeader>
 
       <div className="grid grid-cols-2 gap-2 sm:gap-4">
         <Card><CardContent className="pt-4 min-w-0"><p className="text-xs text-muted-foreground truncate">Unpaid this month</p><p className="text-lg sm:text-xl font-bold text-red-500 tabular-nums break-words leading-tight">{formatCurrency(unpaidThisMonth)}</p></CardContent></Card>
@@ -434,14 +450,16 @@ export default function Installments() {
       </div>
 
       {isLoading && <Card><CardContent className="py-2"><SkeletonList rows={4} /></CardContent></Card>}
-      {!isLoading && installments.length === 0 && <p className="text-sm text-muted-foreground">No installments yet.</p>}
+      {!isLoading && activeRows.length === 0 && completed.length === 0 && (
+        <p className="text-sm text-muted-foreground">No active installments for this month.</p>
+      )}
 
       {/* Period 1 */}
       {p1.length > 0 && (
         <div className="space-y-2">
           <h2 className="text-xs font-semibold text-muted-foreground uppercase tracking-wide">1st – 15th</h2>
           {p1.map(r => <InstallmentCard key={`${r.inst.id}-${r.period ?? 'm'}`} inst={r.inst} period={r.period} dueDay={r.dueDay}
-            open={!!openIds[`${r.inst.id}-${r.period ?? 'm'}`]} onToggleOpen={() => toggleOpen(`${r.inst.id}-${r.period ?? 'm'}`)} />)}
+            open={!!openIds[`${r.inst.id}-${r.period ?? 'm'}`]} onToggleOpen={() => toggleOpen(`${r.inst.id}-${r.period ?? 'm'}`)} {...cardSharedProps} />)}
         </div>
       )}
 
@@ -450,7 +468,7 @@ export default function Installments() {
         <div className="space-y-2">
           <h2 className="text-xs font-semibold text-muted-foreground uppercase tracking-wide">16th – end of month</h2>
           {p2.map(r => <InstallmentCard key={`${r.inst.id}-${r.period ?? 'm'}`} inst={r.inst} period={r.period} dueDay={r.dueDay}
-            open={!!openIds[`${r.inst.id}-${r.period ?? 'm'}`]} onToggleOpen={() => toggleOpen(`${r.inst.id}-${r.period ?? 'm'}`)} />)}
+            open={!!openIds[`${r.inst.id}-${r.period ?? 'm'}`]} onToggleOpen={() => toggleOpen(`${r.inst.id}-${r.period ?? 'm'}`)} {...cardSharedProps} />)}
         </div>
       )}
 
@@ -458,7 +476,7 @@ export default function Installments() {
       {completed.length > 0 && (
         <div className="space-y-2">
           <h2 className="text-xs font-semibold text-muted-foreground uppercase tracking-wide">Completed</h2>
-          {completed.map(i => <InstallmentCard key={i.id} inst={i} open={!!openIds[i.id]} onToggleOpen={() => toggleOpen(i.id)} />)}
+          {completed.map(i => <InstallmentCard key={i.id} inst={i} open={!!openIds[i.id]} onToggleOpen={() => toggleOpen(i.id)} {...cardSharedProps} />)}
         </div>
       )}
 

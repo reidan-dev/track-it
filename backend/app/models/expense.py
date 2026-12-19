@@ -1,5 +1,5 @@
 from sqlalchemy import Column, Integer, String, Numeric, Date, DateTime, ForeignKey, Text, JSON, Boolean
-from sqlalchemy.orm import relationship
+from sqlalchemy.orm import relationship, deferred, column_property
 from datetime import datetime
 from app.database import Base
 
@@ -20,7 +20,7 @@ class Expense(Base):
     year = Column(Integer, nullable=False)
     participants = Column(JSON, default=list)        # person ids sharing the cost; 0 = Me
     participant_amounts = Column(JSON, default=dict)  # optional custom per-person split
-    receipt_image = Column(Text, nullable=True)      # base64 data URL of an attached receipt photo
+    receipt_image = deferred(Column(Text, nullable=True))  # base64 data URL (deferred so list queries skip blobs)
     paid_by = Column(Integer, nullable=True)         # person id who fronted the money; null/0 = Me
     payable_to = Column(Integer, nullable=True)      # person id you owe repayment to
     due_date = Column(Date, nullable=True)           # when repayment is expected
@@ -29,9 +29,8 @@ class Expense(Base):
     user = relationship("User", back_populates="expenses")
     settlements = relationship("ExpenseParticipantSettlement", back_populates="expense", cascade="all, delete-orphan")
 
-    @property
-    def has_receipt(self) -> bool:
-        return self.receipt_image is not None
+
+Expense.has_receipt = column_property(Expense.__table__.c.receipt_image.isnot(None))
 
 
 class ExpenseParticipantSettlement(Base):

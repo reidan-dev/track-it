@@ -29,7 +29,7 @@ export default function PublicSharedTracker() {
   return (
     <div className="min-h-screen-safe bg-background flex items-start justify-center p-4 sm:p-6">
       <div className="w-full max-w-lg space-y-4 pt-[env(safe-area-inset-top)]">
-        <div className="flex items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <h1 className="text-xl font-bold">Shared Tracker</h1>
           <MonthNavigator />
         </div>

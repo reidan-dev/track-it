@@ -1,35 +1,34 @@
 import { useState } from 'react'
-import { NavLink, useNavigate } from 'react-router-dom'
+import { NavLink, useLocation, useNavigate } from 'react-router-dom'
 import {
   LayoutDashboard, Receipt, Calendar, MoreHorizontal, Plus,
-  ClipboardList, FileText, CreditCard, Landmark, TrendingUp, Settings, LogOut, X, Share2,
+  FileText, CreditCard, Landmark, TrendingUp, Settings, LogOut, X, Share2,
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { useAuth } from '@/hooks/useAuth'
-import { QuickAddSheet } from '@/components/shared/QuickAddSheet'
+import { usePeriod } from '@/contexts/PeriodContext'
+import { prefetchRoute } from '@/lib/routes'
 
-// Primary destinations on the bottom bar (2 left, FAB, 2 right).
 const tabs = [
   { to: '/dashboard', icon: LayoutDashboard, label: 'Home' },
   { to: '/expenses', icon: Receipt, label: 'Expenses' },
   { to: '/calendar', icon: Calendar, label: 'Calendar' },
 ]
 
-// Everything else lives in the "More" sheet.
 const moreLinks = [
-  { to: '/summary', icon: ClipboardList, label: 'Summary' },
   { to: '/bills', icon: FileText, label: 'Bills' },
   { to: '/installments', icon: CreditCard, label: 'Installments' },
   { to: '/loans', icon: Landmark, label: 'Loans' },
   { to: '/income', icon: TrendingUp, label: 'Income' },
-  { to: '/shared-tracker', icon: Share2, label: 'Shared Tracker' },
+  { to: '/shared-tracker', icon: Share2, label: 'Shared' },
   { to: '/settings', icon: Settings, label: 'Settings' },
 ]
 
-function Tab({ to, icon: Icon, label }) {
+function Tab({ to, icon: Icon, label, month, year }) {
   return (
     <NavLink
       to={to}
+      onTouchStart={() => prefetchRoute(to, { month, year })}
       className={({ isActive }) =>
         cn(
           'flex flex-col items-center justify-center gap-1 flex-1 h-full min-w-0 transition-colors',
@@ -49,11 +48,14 @@ function Tab({ to, icon: Icon, label }) {
   )
 }
 
-export function BottomNav() {
+export function BottomNav({ onQuickAdd }) {
   const [moreOpen, setMoreOpen] = useState(false)
-  const [quickAddOpen, setQuickAddOpen] = useState(false)
   const { logout } = useAuth()
+  const { month, year } = usePeriod()
+  const { pathname } = useLocation()
   const navigate = useNavigate()
+
+  const isMoreActive = moreLinks.some(l => pathname.startsWith(l.to))
 
   const handleLogout = async () => {
     setMoreOpen(false)
@@ -63,16 +65,15 @@ export function BottomNav() {
 
   return (
     <>
-      {/* Floating pill tab bar — mobile only */}
       <nav className="md:hidden fixed bottom-[max(0.75rem,env(safe-area-inset-bottom))] inset-x-3 z-40 rounded-2xl border border-border/60 bg-card/90 backdrop-blur-xl shadow-lg shadow-black/10 dark:shadow-black/40">
         <div className="relative flex items-stretch h-16">
-          <Tab {...tabs[0]} />
-          <Tab {...tabs[1]} />
+          <Tab {...tabs[0]} month={month} year={year} />
+          <Tab {...tabs[1]} month={month} year={year} />
 
           {/* Center FAB slot */}
           <div className="flex-1 flex items-start justify-center">
             <button
-              onClick={() => setQuickAddOpen(true)}
+              onClick={onQuickAdd}
               aria-label="Quick add"
               className="-translate-y-4 w-14 h-14 rounded-full bg-primary text-primary-foreground shadow-lg shadow-primary/30 flex items-center justify-center active:scale-95 transition-transform"
             >
@@ -80,12 +81,17 @@ export function BottomNav() {
             </button>
           </div>
 
-          <Tab {...tabs[2]} />
+          <Tab {...tabs[2]} month={month} year={year} />
           <button
             onClick={() => setMoreOpen(true)}
-            className="flex flex-col items-center justify-center gap-0.5 flex-1 h-full text-muted-foreground"
+            className={cn(
+              'flex flex-col items-center justify-center gap-1 flex-1 h-full transition-colors',
+              isMoreActive ? 'text-primary' : 'text-muted-foreground'
+            )}
           >
-            <MoreHorizontal className="w-5 h-5" />
+            <span className={cn('flex items-center justify-center rounded-full px-4 py-0.5 transition-colors', isMoreActive && 'bg-primary/10')}>
+              <MoreHorizontal className="w-5 h-5" />
+            </span>
             <span className="text-[10px] font-medium leading-none">More</span>
           </button>
         </div>
@@ -94,7 +100,7 @@ export function BottomNav() {
       {/* More sheet */}
       {moreOpen && (
         <div className="md:hidden fixed inset-0 z-50 flex items-end">
-          <div className="absolute inset-0 bg-black/50 animate-fade-in" onClick={() => setMoreOpen(false)} />
+          <div className="absolute inset-0 bg-black/50 backdrop-blur-[2px] animate-fade-in" onClick={() => setMoreOpen(false)} />
           <div className="relative w-full bg-card rounded-t-2xl border-t border-border animate-sheet-up pb-[max(1rem,env(safe-area-inset-bottom))]">
             <div className="flex justify-center pt-2.5 pb-1">
               <div className="h-1 w-9 rounded-full bg-muted-foreground/30" />
@@ -102,7 +108,7 @@ export function BottomNav() {
             <div className="flex items-center justify-between px-5 py-2">
               <h2 className="text-base font-semibold">More</h2>
               <button onClick={() => setMoreOpen(false)} aria-label="Close"
-                className="text-muted-foreground hover:text-foreground rounded p-2 -mr-2 hover:bg-accent">
+                className="text-muted-foreground hover:text-foreground rounded-lg p-2 -mr-2 hover:bg-accent">
                 <X className="w-4 h-4" />
               </button>
             </div>
@@ -111,6 +117,7 @@ export function BottomNav() {
                 <NavLink
                   key={to}
                   to={to}
+                  onTouchStart={() => prefetchRoute(to, { month, year })}
                   onClick={() => setMoreOpen(false)}
                   className={({ isActive }) =>
                     cn(
@@ -135,8 +142,6 @@ export function BottomNav() {
           </div>
         </div>
       )}
-
-      <QuickAddSheet open={quickAddOpen} onClose={() => setQuickAddOpen(false)} />
     </>
   )
 }
