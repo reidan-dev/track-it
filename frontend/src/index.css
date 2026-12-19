@@ -4,47 +4,47 @@
 
 @layer base {
   :root {
-    /* Soft off-white canvas with white cards, so surfaces read by depth
-       rather than heavy borders. */
-    --background: 220 25% 97%;
-    --foreground: 224 40% 10%;
+    /* Neo-Fintech Depth — crisp cool-alabaster canvas, pure elevated white cards,
+       Deep Indigo primary with emerald & warm amber accents. */
+    --background: 225 33% 96.5%;
+    --foreground: 226 42% 11%;
     --card: 0 0% 100%;
-    --card-foreground: 224 40% 10%;
-    --primary: 221.2 83.2% 53.3%;
-    --primary-foreground: 210 40% 98%;
-    --secondary: 218 25% 94%;
-    --secondary-foreground: 222.2 47.4% 11.2%;
-    --muted: 218 25% 94%;
-    --muted-foreground: 220 12% 44%;
-    --accent: 219 30% 92%;
-    --accent-foreground: 222.2 47.4% 11.2%;
-    --destructive: 0 84.2% 60.2%;
-    --destructive-foreground: 210 40% 98%;
-    --border: 218 22% 89%;
-    --input: 218 22% 86%;
-    --ring: 221.2 83.2% 53.3%;
-    --radius: 0.75rem;
+    --card-foreground: 226 42% 11%;
+    --primary: 234 85% 58%;
+    --primary-foreground: 210 40% 99%;
+    --secondary: 224 28% 93%;
+    --secondary-foreground: 226 38% 15%;
+    --muted: 224 28% 93%;
+    --muted-foreground: 223 15% 44%;
+    --accent: 226 36% 92%;
+    --accent-foreground: 226 42% 12%;
+    --destructive: 350 84% 58%;
+    --destructive-foreground: 210 40% 99%;
+    --border: 224 24% 88%;
+    --input: 224 22% 85%;
+    --ring: 234 85% 58%;
+    --radius: 0.875rem;
   }
 
   .dark {
-    /* Cards sit a step above the background instead of blending into it. */
-    --background: 224 47% 5%;
-    --foreground: 213 31% 93%;
-    --card: 223 41% 8%;
-    --card-foreground: 213 31% 93%;
-    --primary: 217.2 91.2% 59.8%;
-    --primary-foreground: 222.2 47.4% 11.2%;
-    --secondary: 220 30% 14%;
-    --secondary-foreground: 213 31% 93%;
-    --muted: 220 30% 14%;
-    --muted-foreground: 216 16% 64%;
-    --accent: 220 28% 17%;
-    --accent-foreground: 213 31% 93%;
-    --destructive: 0 63% 40%;
-    --destructive-foreground: 210 40% 98%;
-    --border: 220 28% 15%;
-    --input: 220 28% 18%;
-    --ring: 224.3 76.3% 48%;
+    /* Deep obsidian-indigo canvas with subtly top-lit elevated surfaces. */
+    --background: 228 42% 6%;
+    --foreground: 220 30% 94%;
+    --card: 228 34% 9.5%;
+    --card-foreground: 220 30% 94%;
+    --primary: 232 92% 68%;
+    --primary-foreground: 228 48% 10%;
+    --secondary: 226 28% 14.5%;
+    --secondary-foreground: 220 28% 93%;
+    --muted: 226 28% 14.5%;
+    --muted-foreground: 222 16% 62%;
+    --accent: 226 28% 17%;
+    --accent-foreground: 220 30% 95%;
+    --destructive: 352 72% 54%;
+    --destructive-foreground: 210 40% 99%;
+    --border: 226 26% 16.5%;
+    --input: 226 26% 19%;
+    --ring: 232 92% 68%;
   }
 }
 
@@ -176,18 +176,49 @@
     @apply tracking-tight;
   }
   body {
-    @apply bg-background text-foreground antialiased;
-    font-feature-settings: "rlig" 1, "calt" 1;
+    @apply bg-background text-foreground font-sans antialiased;
+    font-feature-settings: "rlig" 1, "calt" 1, "cv02" 1, "cv03" 1;
     width: 100%;
     max-width: 100vw;
-    /* No accidental horizontal scroll / sideways rubber-band on phones */
     overflow-x: hidden;
     overscroll-behavior-x: none;
-    /* Kill the grey tap flash + double-tap-to-zoom on mobile (pinch is off via
-       the viewport meta). manipulation keeps pan/scroll working everywhere. */
     -webkit-tap-highlight-color: transparent;
     touch-action: manipulation;
   }
+}
+
+/* Neo-Fintech elevation & surface polish */
+.fintech-card {
+  box-shadow:
+    0 1px 2px rgba(15, 23, 42, 0.04),
+    0 8px 24px -10px rgba(15, 23, 42, 0.07);
+}
+.dark .fintech-card {
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.05),
+    0 1px 2px rgba(0, 0, 0, 0.4),
+    0 12px 28px -12px rgba(0, 0, 0, 0.55);
+}
+
+.fintech-hero {
+  background:
+    radial-gradient(120% 140% at 100% 0%, hsl(160 72% 45% / 0.28) 0%, transparent 55%),
+    radial-gradient(90% 110% at 0% 100%, hsl(265 85% 62% / 0.28) 0%, transparent 55%),
+    linear-gradient(135deg, hsl(var(--primary)) 0%, hsl(var(--primary) / 0.82) 55%, hsl(var(--primary) / 0.68) 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.22),
+    0 16px 36px -14px hsl(var(--primary) / 0.45);
+}
+
+.fintech-ambient {
+  background:
+    radial-gradient(60% 340px at 50% -80px, hsl(var(--primary) / 0.11) 0%, transparent 72%),
+    radial-gradient(38% 260px at 88% -60px, hsl(160 72% 45% / 0.07) 0%, transparent 70%);
+}
+.dark .fintech-ambient {
+  background:
+    radial-gradient(60% 360px at 50% -80px, hsl(var(--primary) / 0.16) 0%, transparent 72%),
+    radial-gradient(38% 280px at 88% -60px, hsl(160 72% 45% / 0.1) 0%, transparent 70%);
 }
 
 @layer utilities {

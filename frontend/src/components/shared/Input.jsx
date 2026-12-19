@@ -4,9 +4,9 @@ export function Input({ className, ...props }) {
   return (
     <input
       className={cn(
-        'flex h-9 w-full rounded-md border border-input bg-background px-3 py-1 text-sm shadow-sm transition-colors',
-        'placeholder:text-muted-foreground',
-        'focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring',
+        'flex h-10 w-full rounded-xl border border-input/90 bg-background/80 px-3.5 py-1.5 text-sm transition-all',
+        'placeholder:text-muted-foreground/70',
+        'focus-visible:outline-none focus-visible:border-primary focus-visible:ring-2 focus-visible:ring-primary/20 focus-visible:bg-card',
         'disabled:cursor-not-allowed disabled:opacity-50',
         className
       )}
@@ -19,8 +19,8 @@ export function Select({ className, children, ...props }) {
   return (
     <select
       className={cn(
-        'flex h-9 w-full rounded-md border border-input bg-background px-3 py-1 text-sm shadow-sm',
-        'focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring',
+        'flex h-10 w-full rounded-xl border border-input/90 bg-background/80 px-3 py-1.5 text-sm transition-all',
+        'focus-visible:outline-none focus-visible:border-primary focus-visible:ring-2 focus-visible:ring-primary/20 focus-visible:bg-card',
         'disabled:cursor-not-allowed disabled:opacity-50',
         className
       )}
@@ -33,7 +33,7 @@ export function Select({ className, children, ...props }) {
 
 export function Label({ className, children, ...props }) {
   return (
-    <label className={cn('text-sm font-medium leading-none', className)} {...props}>
+    <label className={cn('text-xs font-semibold uppercase tracking-wider text-muted-foreground leading-none', className)} {...props}>
       {children}
     </label>
   )
@@ -43,9 +43,9 @@ export function Textarea({ className, ...props }) {
   return (
     <textarea
       className={cn(
-        'flex min-h-[60px] w-full rounded-md border border-input bg-background px-3 py-2 text-sm shadow-sm',
-        'placeholder:text-muted-foreground',
-        'focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring',
+        'flex min-h-[68px] w-full rounded-xl border border-input/90 bg-background/80 px-3.5 py-2.5 text-sm transition-all',
+        'placeholder:text-muted-foreground/70',
+        'focus-visible:outline-none focus-visible:border-primary focus-visible:ring-2 focus-visible:ring-primary/20 focus-visible:bg-card',
         'disabled:cursor-not-allowed disabled:opacity-50',
         className
       )}

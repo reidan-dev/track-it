@@ -290,10 +290,28 @@ export default function Income() {
         </Button>
       </PageHeader>
 
-      <div className="grid grid-cols-3 gap-2 sm:gap-4">
-        <Card><CardContent className="pt-4 min-w-0"><p className="text-xs text-muted-foreground truncate">Total</p><p className="text-base sm:text-xl font-bold text-green-500 tabular-nums break-words leading-tight">{formatCurrency(total)}</p></CardContent></Card>
-        <Card><CardContent className="pt-4 min-w-0"><p className="text-xs text-muted-foreground truncate">1st–15th</p><p className="text-sm sm:text-lg font-semibold tabular-nums break-words leading-tight">{formatCurrency(p1)}</p></CardContent></Card>
-        <Card><CardContent className="pt-4 min-w-0"><p className="text-xs text-muted-foreground truncate">16th–end</p><p className="text-sm sm:text-lg font-semibold tabular-nums break-words leading-tight">{formatCurrency(p2)}</p></CardContent></Card>
+      <div className="grid grid-cols-3 gap-2.5 sm:gap-4">
+        <Card className="overflow-hidden">
+          <div className="h-1 w-full bg-gradient-to-r from-emerald-500/75 to-emerald-400/20" />
+          <CardContent className="pt-3.5 pb-4 min-w-0">
+            <p className="text-xs font-semibold text-muted-foreground truncate">Total</p>
+            <p className="text-base sm:text-2xl font-extrabold text-emerald-600 dark:text-emerald-400 tabular-nums break-words leading-tight mt-1">{formatCurrency(total)}</p>
+          </CardContent>
+        </Card>
+        <Card className="overflow-hidden">
+          <div className="h-1 w-full bg-gradient-to-r from-indigo-500/60 to-indigo-400/15" />
+          <CardContent className="pt-3.5 pb-4 min-w-0">
+            <p className="text-xs font-semibold text-muted-foreground truncate">1st–15th</p>
+            <p className="text-sm sm:text-xl font-bold tabular-nums break-words leading-tight mt-1">{formatCurrency(p1)}</p>
+          </CardContent>
+        </Card>
+        <Card className="overflow-hidden">
+          <div className="h-1 w-full bg-gradient-to-r from-violet-500/60 to-violet-400/15" />
+          <CardContent className="pt-3.5 pb-4 min-w-0">
+            <p className="text-xs font-semibold text-muted-foreground truncate">16th–end</p>
+            <p className="text-sm sm:text-xl font-bold tabular-nums break-words leading-tight mt-1">{formatCurrency(p2)}</p>
+          </CardContent>
+        </Card>
       </div>
 
       {isLoading && <Card><CardContent className="py-2"><SkeletonList rows={3} /></CardContent></Card>}

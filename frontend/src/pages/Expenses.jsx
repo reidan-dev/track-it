@@ -29,6 +29,7 @@ import { useDeductions, deductionsFor, remainingAmount } from '@/lib/deductions'
 import { useSavedMarks, isSaved } from '@/lib/savedMarks'
 import { markSaved, unmarkSaved } from '@/api/savedMarks'
 import { DeductionsPanel } from '@/components/shared/DeductionsPanel'
+import { CategoryIcon } from '@/components/shared/CategoryIcon'
 import { Plus, Trash2, Pencil, Users, Paperclip, CalendarClock, Search, X, Zap, BookmarkPlus } from 'lucide-react'
 import { useOptimistic, tempId } from '@/lib/optimistic'
 import { usePeriod } from '@/contexts/PeriodContext'
@@ -423,7 +424,8 @@ export default function Expenses() {
                         ]}>
                           <div className="relative py-2.5 pl-2.5 text-sm">
                             <OwnershipStripe ownership={own} />
-                            <div className="flex items-center justify-between gap-2">
+                            <div className="flex items-center justify-between gap-2.5">
+                              <CategoryIcon category={e.category} size="md" className="hidden sm:inline-flex" />
                               <StatusSelect
                                 className="shrink-0"
                                 value={status}

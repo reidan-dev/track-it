@@ -38,10 +38,10 @@ function Tab({ to, icon: Icon, label, month, year }) {
     >
       {({ isActive }) => (
         <>
-          <span className={cn('flex items-center justify-center rounded-full px-4 py-0.5 transition-colors', isActive && 'bg-primary/10')}>
+          <span className={cn('flex items-center justify-center rounded-full px-3.5 py-1 transition-all', isActive && 'bg-primary/14 ring-1 ring-primary/20')}>
             <Icon className="w-5 h-5 shrink-0" />
           </span>
-          <span className="text-[10px] font-medium leading-none">{label}</span>
+          <span className="text-[10px] font-semibold leading-none">{label}</span>
         </>
       )}
     </NavLink>
@@ -65,19 +65,19 @@ export function BottomNav({ onQuickAdd }) {
 
   return (
     <>
-      <nav className="md:hidden fixed bottom-[max(0.75rem,env(safe-area-inset-bottom))] inset-x-3 z-40 rounded-2xl border border-border/60 bg-card/90 backdrop-blur-xl shadow-lg shadow-black/10 dark:shadow-black/40">
+      <nav className="md:hidden fixed bottom-[max(0.75rem,env(safe-area-inset-bottom))] inset-x-3 z-40 rounded-2xl border border-border/70 bg-card/85 backdrop-blur-2xl shadow-xl shadow-black/10 dark:shadow-black/50">
         <div className="relative flex items-stretch h-16">
           <Tab {...tabs[0]} month={month} year={year} />
           <Tab {...tabs[1]} month={month} year={year} />
 
-          {/* Center FAB slot */}
+          {/* Center glowing FAB slot */}
           <div className="flex-1 flex items-start justify-center">
             <button
               onClick={onQuickAdd}
               aria-label="Quick add"
-              className="-translate-y-4 w-14 h-14 rounded-full bg-primary text-primary-foreground shadow-lg shadow-primary/30 flex items-center justify-center active:scale-95 transition-transform"
+              className="-translate-y-4 w-14 h-14 rounded-2xl bg-primary text-primary-foreground ring-4 ring-background shadow-lg shadow-primary/35 flex items-center justify-center active:scale-95 transition-transform"
             >
-              <Plus className="w-6 h-6" />
+              <Plus className="w-6 h-6 stroke-[2.5]" />
             </button>
           </div>
 
@@ -89,10 +89,10 @@ export function BottomNav({ onQuickAdd }) {
               isMoreActive ? 'text-primary' : 'text-muted-foreground'
             )}
           >
-            <span className={cn('flex items-center justify-center rounded-full px-4 py-0.5 transition-colors', isMoreActive && 'bg-primary/10')}>
+            <span className={cn('flex items-center justify-center rounded-full px-3.5 py-1 transition-all', isMoreActive && 'bg-primary/14 ring-1 ring-primary/20')}>
               <MoreHorizontal className="w-5 h-5" />
             </span>
-            <span className="text-[10px] font-medium leading-none">More</span>
+            <span className="text-[10px] font-semibold leading-none">More</span>
           </button>
         </div>
       </nav>
@@ -101,18 +101,18 @@ export function BottomNav({ onQuickAdd }) {
       {moreOpen && (
         <div className="md:hidden fixed inset-0 z-50 flex items-end">
           <div className="absolute inset-0 bg-black/50 backdrop-blur-[2px] animate-fade-in" onClick={() => setMoreOpen(false)} />
-          <div className="relative w-full bg-card rounded-t-2xl border-t border-border animate-sheet-up pb-[max(1rem,env(safe-area-inset-bottom))]">
-            <div className="flex justify-center pt-2.5 pb-1">
-              <div className="h-1 w-9 rounded-full bg-muted-foreground/30" />
+          <div className="relative w-full bg-card rounded-t-3xl border-t border-border/80 animate-sheet-up pb-[max(1rem,env(safe-area-inset-bottom))]">
+            <div className="flex justify-center pt-3 pb-1">
+              <div className="h-1 w-10 rounded-full bg-muted-foreground/30" />
             </div>
             <div className="flex items-center justify-between px-5 py-2">
-              <h2 className="text-base font-semibold">More</h2>
+              <h2 className="text-base font-bold">More</h2>
               <button onClick={() => setMoreOpen(false)} aria-label="Close"
-                className="text-muted-foreground hover:text-foreground rounded-lg p-2 -mr-2 hover:bg-accent">
+                className="text-muted-foreground hover:text-foreground rounded-xl p-2 -mr-2 hover:bg-accent">
                 <X className="w-4 h-4" />
               </button>
             </div>
-            <div className="grid grid-cols-3 gap-2 px-4 pt-2 pb-3">
+            <div className="grid grid-cols-3 gap-2.5 px-4 pt-2 pb-3">
               {moreLinks.map(({ to, icon: Icon, label }) => (
                 <NavLink
                   key={to}
@@ -121,8 +121,10 @@ export function BottomNav({ onQuickAdd }) {
                   onClick={() => setMoreOpen(false)}
                   className={({ isActive }) =>
                     cn(
-                      'flex flex-col items-center justify-center gap-1.5 rounded-xl py-4 text-xs font-medium transition-colors',
-                      isActive ? 'bg-primary/10 text-primary' : 'bg-muted/50 text-foreground hover:bg-accent'
+                      'flex flex-col items-center justify-center gap-2 rounded-2xl py-4 text-xs font-semibold transition-all',
+                      isActive
+                        ? 'bg-primary/14 text-primary ring-1 ring-primary/25'
+                        : 'bg-muted/50 text-foreground hover:bg-accent'
                     )
                   }
                 >
@@ -134,9 +136,9 @@ export function BottomNav({ onQuickAdd }) {
             <div className="px-4 pt-1">
               <button
                 onClick={handleLogout}
-                className="flex items-center justify-center gap-2 w-full rounded-xl py-3 text-sm font-medium text-destructive bg-destructive/10 hover:bg-destructive/20 transition-colors"
+                className="flex items-center justify-center gap-2 w-full rounded-xl py-3 text-sm font-semibold text-rose-600 dark:text-rose-400 bg-rose-500/10 hover:bg-rose-500/20 transition-colors"
               >
-                <LogOut className="w-4 h-4" /> Logout
+                <LogOut className="w-4 h-4" /> Log out
               </button>
             </div>
           </div>

@@ -7,7 +7,6 @@ import { MonthNavigator } from './MonthNavigator'
 import { QuickAddSheet } from '@/components/shared/QuickAddSheet'
 import { CommandPalette } from '@/components/shared/CommandPalette'
 
-// Pages whose data is scoped to the viewed month.
 const MONTH_AWARE = ['/dashboard', '/expenses', '/bills', '/installments', '/income', '/calendar', '/shared-tracker']
 
 export default function Layout({ children }) {
@@ -16,7 +15,6 @@ export default function Layout({ children }) {
   const [quickAddOpen, setQuickAddOpen] = useState(false)
   const [searchOpen, setSearchOpen] = useState(false)
 
-  // Global keyboard shortcuts: ⌘K / Ctrl+K for search, N for quick add (when not typing in a field)
   useEffect(() => {
     const onKeyDown = (e) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
@@ -42,36 +40,43 @@ export default function Layout({ children }) {
   }, [quickAddOpen, searchOpen])
 
   return (
-    <div className="min-h-screen-safe bg-background flex">
+    <div className="min-h-screen-safe bg-background fintech-ambient flex">
       <Sidebar onQuickAdd={() => setQuickAddOpen(true)} onOpenSearch={() => setSearchOpen(true)} />
-      {/* Note: no overflow-y-auto here so sticky MonthNavigator actually sticks to the viewport! */}
-      <main className="flex-1 min-w-0 md:ml-60">
-        <div className="sticky top-0 z-20 flex items-center justify-between gap-2 border-b border-border/60 bg-background/85 backdrop-blur-md px-4 sm:px-6 py-2.5 pt-[max(0.625rem,env(safe-area-inset-top))]">
+
+      <main className="flex-1 min-w-0 md:ml-64">
+        {/* Frosted glass sticky header */}
+        <header className="sticky top-0 z-20 flex items-center justify-between gap-2 border-b border-border/50 bg-background/75 backdrop-blur-xl px-4 sm:px-6 py-2.5 pt-[max(0.625rem,env(safe-area-inset-top))]">
           {/* Mobile brand mark on left */}
           <div className="flex items-center gap-2 md:hidden shrink-0">
-            <img src="/favicon.svg" alt="" className="w-7 h-7 rounded-lg" />
+            <div className="w-8 h-8 rounded-xl bg-primary/12 ring-1 ring-primary/20 flex items-center justify-center">
+              <img src="/favicon.svg" alt="" className="w-5 h-5 rounded-md" />
+            </div>
           </div>
 
           <div className="flex-1 flex justify-center">
-            {showNav ? <MonthNavigator /> : <span className="md:hidden text-sm font-semibold">track.it</span>}
+            {showNav ? (
+              <MonthNavigator />
+            ) : (
+              <span className="md:hidden text-sm font-bold tracking-tight">track.it</span>
+            )}
           </div>
 
-          {/* Mobile search trigger (desktop already has it in Sidebar) */}
+          {/* Mobile search trigger */}
           <button
             type="button"
             onClick={() => setSearchOpen(true)}
             aria-label="Search"
-            className="md:hidden p-2 rounded-full text-muted-foreground hover:text-foreground hover:bg-accent transition-colors shrink-0"
+            className="md:hidden w-8 h-8 rounded-xl bg-card/90 border border-border/70 text-muted-foreground hover:text-foreground hover:bg-accent flex items-center justify-center shadow-xs transition-colors shrink-0"
           >
             <Search className="w-4 h-4" />
           </button>
-        </div>
+        </header>
 
-        {/* Centered max-width reading container with generous bottom clearance for mobile floating nav */}
-        <div className="max-w-5xl mx-auto p-4 sm:p-6 pb-[calc(6.25rem+env(safe-area-inset-bottom))] md:pb-8">
+        <div className="max-w-5xl mx-auto p-4 sm:p-6 lg:p-7 pb-[calc(6.5rem+env(safe-area-inset-bottom))] md:pb-10">
           {children}
         </div>
       </main>
+
       <BottomNav onQuickAdd={() => setQuickAddOpen(true)} />
       <QuickAddSheet open={quickAddOpen} onClose={() => setQuickAddOpen(false)} />
       <CommandPalette

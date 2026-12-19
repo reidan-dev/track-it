@@ -417,19 +417,55 @@ export default function Dashboard() {
 
   const monthTitle = new Date(year, month - 1).toLocaleString('default', { month: 'long', year: 'numeric' })
 
+  const totalOutflow = (data.total_expenses || 0) + (data.total_bills || 0) + (data.total_installments || 0)
+  const incomeAmt = data.total_income || 0
+  const spendRatio = incomeAmt > 0 ? Math.min(100, Math.round((totalOutflow / incomeAmt) * 100)) : 0
+  const billsTotalAmt = (data.bills_paid_amount || 0) + (data.bills_unpaid_amount || 0)
+  const billsPaidPct = billsTotalAmt > 0 ? Math.round(((data.bills_paid_amount || 0) / billsTotalAmt) * 100) : 100
+  const expensePctOfIncome = incomeAmt > 0 ? Math.round(((data.total_expenses || 0) / incomeAmt) * 100) : null
+
   const stats = [
-    { label: 'Income', value: data.total_income, to: '/income', icon: TrendingUp, color: 'text-green-600 dark:text-green-400', chip: 'bg-green-500/10' },
-    { label: 'Expenses', value: data.total_expenses, to: '/expenses', icon: TrendingDown, color: 'text-red-500', chip: 'bg-red-500/10' },
+    {
+      label: 'Income',
+      value: data.total_income,
+      sub: incomeAmt > 0 ? `${Math.max(0, 100 - spendRatio)}% retained` : 'Log salary or freelance',
+      to: '/income',
+      icon: TrendingUp,
+      color: 'text-emerald-600 dark:text-emerald-400',
+      chip: 'bg-emerald-500/12 ring-1 ring-inset ring-emerald-500/20',
+      accent: 'from-emerald-500/70 to-emerald-400/20',
+    },
+    {
+      label: 'Expenses',
+      value: data.total_expenses,
+      sub: expensePctOfIncome != null ? `${expensePctOfIncome}% of income` : 'This month',
+      to: '/expenses',
+      icon: TrendingDown,
+      color: 'text-rose-500',
+      chip: 'bg-rose-500/12 ring-1 ring-inset ring-rose-500/20',
+      accent: 'from-rose-500/70 to-rose-400/20',
+    },
     {
       label: 'Bills',
       value: data.total_bills,
-      sub: data.unpaid_bills_count > 0 ? `${data.unpaid_bills_count} unpaid` : 'All paid',
+      sub: data.unpaid_bills_count > 0 ? `${data.unpaid_bills_count} unpaid · ${billsPaidPct}% paid` : 'All paid',
+      progress: billsTotalAmt > 0 ? billsPaidPct : null,
       to: '/bills',
       icon: AlertCircle,
-      color: 'text-blue-500',
-      chip: 'bg-blue-500/10',
+      color: 'text-indigo-500 dark:text-indigo-400',
+      chip: 'bg-indigo-500/12 ring-1 ring-inset ring-indigo-500/20',
+      accent: 'from-indigo-500/70 to-indigo-400/20',
     },
-    { label: 'Installments', value: data.total_installments, to: '/installments', icon: Wallet, color: 'text-orange-500', chip: 'bg-orange-500/10' },
+    {
+      label: 'Installments',
+      value: data.total_installments,
+      sub: 'Monthly terms',
+      to: '/installments',
+      icon: Wallet,
+      color: 'text-amber-600 dark:text-amber-400',
+      chip: 'bg-amber-500/12 ring-1 ring-inset ring-amber-500/20',
+      accent: 'from-amber-500/70 to-amber-400/20',
+    },
   ]
 
   const buildBalances = (periodVal) => (data.people_balances || [])
@@ -537,52 +573,105 @@ export default function Dashboard() {
         {/* Top Wallet Card + KPI Strip — always visible on Overview & Balances */}
         {(activeTab === 'overview' || activeTab === 'balances') && (
           <>
-            <div
-              className="relative overflow-hidden rounded-2xl text-primary-foreground shadow-lg shadow-primary/20"
-              style={{ background: 'linear-gradient(135deg, hsl(var(--primary)) 0%, hsl(var(--primary) / 0.72) 100%)' }}
-            >
-              <Wallet className="absolute -right-5 -bottom-6 w-36 h-36 opacity-[0.12] rotate-[-8deg] pointer-events-none" />
-              <div className="relative p-5 sm:p-6">
-                <div className="flex items-center justify-between gap-4">
-                  <p className="text-[11px] font-semibold uppercase tracking-[0.14em] opacity-85">My net cash</p>
+            <div className="relative overflow-hidden rounded-3xl text-primary-foreground fintech-hero">
+              {/* Subtle ambient rings */}
+              <div aria-hidden className="absolute -right-12 -top-12 w-52 h-52 rounded-full bg-white/10 blur-2xl pointer-events-none" />
+              <div aria-hidden className="absolute -left-10 -bottom-14 w-44 h-44 rounded-full bg-black/15 blur-2xl pointer-events-none" />
+              <Wallet className="absolute -right-4 -bottom-5 w-36 h-36 opacity-[0.11] rotate-[-10deg] pointer-events-none" />
+
+              <div className="relative p-5 sm:p-7">
+                <div className="flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-2">
+                    <span className="w-2 h-2 rounded-full bg-emerald-300 shadow-sm shadow-emerald-300/60" />
+                    <p className="text-[11px] font-bold uppercase tracking-[0.16em] opacity-90">My net cash</p>
+                  </div>
                   <span className={cn(
-                    'text-[11px] font-semibold px-2.5 py-0.5 rounded-full',
-                    data.net_cash_mine >= 0 ? 'bg-primary-foreground/15' : 'bg-red-950/35'
+                    'text-[11px] font-bold px-3 py-1 rounded-full backdrop-blur-md ring-1 ring-inset',
+                    data.net_cash_mine >= 0
+                      ? 'bg-white/15 ring-white/25'
+                      : 'bg-rose-950/45 ring-rose-300/30'
                   )}>
-                    {data.net_cash_mine >= 0 ? 'Positive' : 'Negative'}
+                    {data.net_cash_mine >= 0 ? 'Positive cashflow' : 'Over budget'}
                   </span>
                 </div>
-                <p className="text-3xl sm:text-4xl font-bold tabular-nums mt-2 tracking-tight">
+
+                <p className="text-4xl sm:text-5xl font-extrabold tabular-nums mt-3 tracking-tight leading-none">
                   {formatCurrency(data.net_cash_mine)}
                 </p>
-                <p className="text-xs opacity-80 mt-1">
-                  after my share of bills, installments & expenses, and income shared out
+                <p className="text-xs opacity-80 mt-2 max-w-lg">
+                  After your share of bills, installments & expenses, plus any income shared out
                 </p>
-                <div className="mt-5 pt-3 border-t border-primary-foreground/20 flex flex-wrap items-center justify-between gap-2 text-sm">
-                  <span className="opacity-80">If I front everyone's full share</span>
-                  <span className="font-semibold tabular-nums">{formatCurrency(data.net_position)}</span>
+
+                {/* Inline cashflow utilization bar */}
+                {incomeAmt > 0 && (
+                  <div className="mt-5 space-y-1.5 max-w-md">
+                    <div className="flex items-center justify-between text-[11px] font-semibold opacity-90 tabular-nums">
+                      <span>Monthly outflows</span>
+                      <span>{spendRatio}% of income</span>
+                    </div>
+                    <div className="h-2 rounded-full bg-black/20 overflow-hidden backdrop-blur-sm">
+                      <div
+                        className={cn(
+                          'h-full rounded-full transition-all duration-500',
+                          spendRatio >= 95 ? 'bg-rose-300' : spendRatio >= 75 ? 'bg-amber-300' : 'bg-emerald-300'
+                        )}
+                        style={{ width: `${spendRatio}%` }}
+                      />
+                    </div>
+                  </div>
+                )}
+
+                <div className="mt-5 pt-4 border-t border-white/20 flex flex-wrap items-center justify-between gap-3 text-sm">
+                  <div className="flex items-center gap-2">
+                    <span className="opacity-80 text-xs sm:text-sm">If fronting everyone's share:</span>
+                    <span className="font-bold tabular-nums">{formatCurrency(data.net_position)}</span>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    {balances.length > 0 && activeTab !== 'balances' && (
+                      <button
+                        type="button"
+                        onClick={() => setActiveTab('balances')}
+                        className="text-xs font-semibold px-3 py-1.5 rounded-full bg-white/15 hover:bg-white/25 backdrop-blur-md transition-colors"
+                      >
+                        {balances.length} {balances.length === 1 ? 'balance' : 'balances'} →
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab('payoff')}
+                      className="text-xs font-semibold px-3 py-1.5 rounded-full bg-white/15 hover:bg-white/25 backdrop-blur-md transition-colors"
+                    >
+                      Payoff plan →
+                    </button>
+                  </div>
                 </div>
               </div>
             </div>
 
             <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
-              {stats.map(({ label, value, sub, to, icon: Icon, color, chip }) => (
+              {stats.map(({ label, value, sub, progress, to, icon: Icon, color, chip, accent }) => (
                 <Link key={label} to={to} className="group block">
-                  <Card className="h-full transition-colors group-hover:border-primary/40">
-                    <CardContent className="pt-4 pb-4 min-w-0">
-                      <div className="flex items-center justify-between gap-2 mb-2">
+                  <Card className="relative overflow-hidden h-full transition-all duration-200 group-hover:border-primary/40 group-hover:-translate-y-0.5">
+                    <div className={cn('h-1 w-full bg-gradient-to-r', accent)} />
+                    <CardContent className="pt-3.5 pb-4 min-w-0">
+                      <div className="flex items-center justify-between gap-2 mb-2.5">
                         <div className="flex items-center gap-2 min-w-0">
-                          <span className={cn('w-7 h-7 rounded-lg flex items-center justify-center shrink-0', chip)}>
+                          <span className={cn('w-8 h-8 rounded-xl flex items-center justify-center shrink-0', chip)}>
                             <Icon className={cn('w-4 h-4 shrink-0', color)} />
                           </span>
-                          <span className="text-xs text-muted-foreground truncate font-medium">{label}</span>
+                          <span className="text-xs text-muted-foreground truncate font-semibold">{label}</span>
                         </div>
-                        <ArrowRight className="w-3.5 h-3.5 text-muted-foreground/40 group-hover:text-primary transition-colors shrink-0" />
+                        <ArrowRight className="w-3.5 h-3.5 text-muted-foreground/40 group-hover:text-primary group-hover:translate-x-0.5 transition-all shrink-0" />
                       </div>
-                      <p className="text-lg sm:text-xl font-bold tabular-nums break-words leading-tight">
+                      <p className="text-lg sm:text-2xl font-extrabold tabular-nums tracking-tight break-words leading-tight">
                         {formatCurrency(value)}
                       </p>
-                      {sub && <p className="text-[11px] text-muted-foreground mt-1">{sub}</p>}
+                      {sub && <p className="text-[11px] text-muted-foreground font-medium mt-1.5 truncate">{sub}</p>}
+                      {progress != null && (
+                        <div className="h-1.5 rounded-full bg-muted overflow-hidden mt-2">
+                          <div className="h-full rounded-full bg-indigo-500 transition-all" style={{ width: `${progress}%` }} />
+                        </div>
+                      )}
                     </CardContent>
                   </Card>
                 </Link>

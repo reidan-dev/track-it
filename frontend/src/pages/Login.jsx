@@ -36,19 +36,21 @@ export default function Login() {
   }
 
   return (
-    <div className="min-h-screen-safe flex items-center justify-center bg-background relative overflow-hidden px-4">
+    <div className="min-h-screen-safe flex items-center justify-center bg-background fintech-ambient relative overflow-hidden px-4">
       <div
         aria-hidden
-        className="absolute w-[480px] h-[480px] rounded-full opacity-20 blur-3xl pointer-events-none"
+        className="absolute w-[520px] h-[520px] rounded-full opacity-20 blur-3xl pointer-events-none"
         style={{ background: 'radial-gradient(circle, hsl(var(--primary)) 0%, transparent 65%)' }}
       />
       <div className="w-full max-w-sm relative">
         <div className="text-center mb-8">
-          <img src="/favicon.svg" alt="" className="w-14 h-14 mx-auto mb-3 rounded-2xl shadow-lg shadow-primary/25" />
-          <h1 className="text-3xl font-bold tracking-tight text-primary">track.it</h1>
-          <p className="text-muted-foreground mt-1 text-sm">Personal Finance Tracker</p>
+          <div className="w-16 h-16 mx-auto mb-3.5 rounded-2xl bg-primary/12 ring-1 ring-primary/25 flex items-center justify-center shadow-lg shadow-primary/20">
+            <img src="/favicon.svg" alt="" className="w-11 h-11 rounded-xl" />
+          </div>
+          <h1 className="text-3xl font-extrabold tracking-tight text-foreground">track.it</h1>
+          <p className="text-muted-foreground mt-1 text-sm font-medium">Personal Finance Tracker</p>
         </div>
-        <form onSubmit={handleSubmit} className="bg-card border border-border/70 rounded-2xl p-6 space-y-4 shadow-md shadow-black/[0.04] dark:shadow-black/30">
+        <form onSubmit={handleSubmit} className="bg-card border border-border/70 rounded-2xl p-6 space-y-4 fintech-card">
           <div className="space-y-1.5">
             <Label htmlFor="email">Email</Label>
             <Input

@@ -81,8 +81,8 @@ export function resolveAccent(value) {
 }
 
 const THEME_COLORS = {
-  light: '#f5f7f9',
-  dark: '#070a13',
+  light: '#f4f6fb',
+  dark: '#090c16',
   midnight: '#0c0f19',
   slate: '#161e27',
   nord: '#2e3440',

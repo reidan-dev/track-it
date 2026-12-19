@@ -444,9 +444,21 @@ export default function Installments() {
         </Button>
       </PageHeader>
 
-      <div className="grid grid-cols-2 gap-2 sm:gap-4">
-        <Card><CardContent className="pt-4 min-w-0"><p className="text-xs text-muted-foreground truncate">Unpaid this month</p><p className="text-lg sm:text-xl font-bold text-red-500 tabular-nums break-words leading-tight">{formatCurrency(unpaidThisMonth)}</p></CardContent></Card>
-        <Card><CardContent className="pt-4 min-w-0"><p className="text-xs text-muted-foreground truncate">Paid this month</p><p className="text-lg sm:text-xl font-bold text-green-500 tabular-nums break-words leading-tight">{formatCurrency(paidThisMonth)}</p></CardContent></Card>
+      <div className="grid grid-cols-2 gap-3 sm:gap-4">
+        <Card className="overflow-hidden">
+          <div className="h-1 w-full bg-gradient-to-r from-rose-500/70 to-rose-400/20" />
+          <CardContent className="pt-3.5 pb-4 min-w-0">
+            <p className="text-xs font-semibold text-muted-foreground truncate">Unpaid this month</p>
+            <p className="text-xl sm:text-2xl font-extrabold text-rose-500 tabular-nums break-words leading-tight mt-1">{formatCurrency(unpaidThisMonth)}</p>
+          </CardContent>
+        </Card>
+        <Card className="overflow-hidden">
+          <div className="h-1 w-full bg-gradient-to-r from-emerald-500/70 to-emerald-400/20" />
+          <CardContent className="pt-3.5 pb-4 min-w-0">
+            <p className="text-xs font-semibold text-muted-foreground truncate">Paid this month</p>
+            <p className="text-xl sm:text-2xl font-extrabold text-emerald-600 dark:text-emerald-400 tabular-nums break-words leading-tight mt-1">{formatCurrency(paidThisMonth)}</p>
+          </CardContent>
+        </Card>
       </div>
 
       {isLoading && <Card><CardContent className="py-2"><SkeletonList rows={4} /></CardContent></Card>}

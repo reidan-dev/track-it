@@ -138,10 +138,11 @@ export default function Loans() {
 
       <SegmentedControl options={LOAN_TABS} value={tab} onChange={setTab} />
 
-      <Card>
+      <Card className="overflow-hidden">
+        <div className={tab === 'borrowed' ? 'h-1 w-full bg-gradient-to-r from-rose-500/70 to-amber-400/20' : 'h-1 w-full bg-gradient-to-r from-emerald-500/70 to-indigo-400/20'} />
         <CardContent className="py-4">
-          <p className="text-xs text-muted-foreground">Active {tab === 'borrowed' ? 'owed by me' : 'owed to me'}</p>
-          <p className="text-2xl font-bold tabular-nums mt-0.5">{formatCurrency(totalOwed)}</p>
+          <p className="text-xs font-semibold text-muted-foreground">Active {tab === 'borrowed' ? 'owed by me' : 'owed to me'}</p>
+          <p className="text-2xl sm:text-3xl font-extrabold tabular-nums mt-1 tracking-tight">{formatCurrency(totalOwed)}</p>
         </CardContent>
       </Card>
 
